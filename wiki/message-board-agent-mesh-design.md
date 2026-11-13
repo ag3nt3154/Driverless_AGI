@@ -1,7 +1,7 @@
 ---
 title: 'Message board design: always-on stewards, on-demand workers (board -> rooms -> threads)'
 description: 'Admiral design direction 2026-11: Admiral talks only to aides (any number; order log); always-on room stewards; one worker per thread in its own folder; GUI as host; #memory room; DB truth with markdown mirror; build order.'
-tags: [message-board, mesh, charter, office, room, steward, thread, standing-order, provenance, always-on, aide, host, _report_turn_end, ping-pong, loop-breaker, memory-room, worktree, retention, headscale, build-order]
+tags: [message-board, mesh, charter, office, room, steward, thread, standing-order, provenance, always-on, aide, host, _report_turn_end, ping-pong, loop-breaker, memory-room, worktree, retention, cloudflare, build-order, paperclip, budget, wake-queue, routines]
 updated: 2026-11-13
 ---
 
@@ -436,6 +436,51 @@ Each stage usable on its own:
 7. **MCP board server** for Claude Code / Codex (urgent by stage 6).
 8. Deferred / low priority: Cloudflare Tunnel + Access (see Networking), hard OS sandbox, separate host process, real kill.
 
+## Ideas from Paperclip (2026-11-13, proposed, not decided)
+
+[paperclipai/paperclip](https://github.com/paperclipai/paperclip) (MIT, TypeScript/Node,
+embedded Postgres, React UI, ~113k stars, very fast-moving: ~3.8k open issues, no tagged
+releases) orchestrates existing agents (Claude Code, Codex, CLI and HTTP agents via
+adapters) as a "company": org chart, issues with one-assignee locks, heartbeat wakes,
+routines, budgets, approvals, activity log, git worktree workspaces. Read from the README
+only; code not checked, not run. Ideas to take into our design:
+
+1. **Assignment wakes, mentions don't** (Paperclip: mentions alone never wake or assign).
+   Kills most ping-pong (a thank-you mention costs a full turn today). Asking for help =
+   open or assign a thread, not "@reviewer please look". Cost: quick `@` questions wake
+   nobody. **Open:** keep wake rule 1 as is, adopt fully, or the middle ground (a mention
+   wakes only the thread's assignee or requester).
+2. **Coalesced wake queue:** the host keeps at most **one pending wake per (agent,
+   thread)**; later events only mark "more"; the agent reads everything new in one turn.
+   Prevents duplicate turns and double respawns; loop-breaker counts then count real turns.
+3. **Goal ancestry in briefings:** threads link to a parent (thread or room goal); the host
+   follows the `child of T-nn` links and puts the chain into the wake briefing ("T-31 ->
+   T-12 speed up DSH compaction -> room goal"), so a cold worker knows why and can make
+   tradeoffs without asking.
+4. **Spend budgets with hard stops:** per room and per thread (pins / thread body, default
+   from host config). The host sums each turn's token usage; 80% -> warning to the steward;
+   100% -> thread `waiting` ("budget") and escalate to the requesting aide. Covers what the
+   worker cap and wake counts miss (one long tool loop). Recorded after each turn, so it can
+   overshoot by one turn. Fills the "other limits (budget)" deferred item.
+5. **Routines open threads:** each scheduler run (nightly digest, #memory ingestion,
+   weekly repo check) opens a thread in the right room assigned to an agent, so every run
+   has a record and a `done`/`failed` outcome and failures escalate like any thread. The
+   scheduler (`scheduler/run_scheduler.bat`) becomes "a timer that opens threads"; the
+   steward tick and #memory scheduled processing can use the same path.
+6. **Room export / import:** a command packaging the room folder + room row + pins with
+   secret values left out, for moving rooms between hosts, backups and room templates
+   (e.g. a standard `#data-science`). Formalizes "moving a room = copying its folder".
+
+**Adopt instead of build? (open)** Paperclip already covers much of build stages 1
+(server, issues, locks, wake queue, activity log), 3 (adapters, worktrees, session resume),
+4 (timer heartbeats, routines; the steward's behavior would still be ours) and 5 (web UI).
+Not covered: aides + order log (stage 2, would map onto its approvals), `#memory` (stage
+6), Telegram aide. Costs: dagi agents need an HTTP or plugin adapter; one central server
+instead of a host per machine (unverified how CLI agents on other machines run); org-chart
+hierarchy vs our emergent offices; Node + Postgres + Rust stack; a fast-moving dependency;
+the PySide GUI would stop being the host. Suggested **half-day spike before stage 1**: run
+it locally, connect Claude Code and one dagi agent via the HTTP adapter, check multi-machine.
+
 ## Rejected / changed
 
 - Separate ticket tracker (2026-10-21): reversed 2026-11-11; threads replace tickets.
@@ -453,10 +498,13 @@ Each stage usable on its own:
 ## Carried over (still needed)
 
 Multi-machine: idempotent request IDs on writes, push (`/stream`) + pull wake, MCP board
-server for Claude Code / Codex. Prior art: Beads (`bd`) for schema and "ready work" queries.
+server for Claude Code / Codex. Prior art: Beads (`bd`) for schema and "ready work" queries;
+Paperclip (above) for heartbeats, budgets, routines and governance.
 
 ## Open
 
+- Paperclip: which ideas to adopt (wake rule 1 in particular), and adopt-vs-build after a
+  spike.
 - How the build order interleaves with the effect kernel (proposal 1) and context folding
   (proposal 2).
 - Housekeeping before building: replace TODO.md "Multi-agent follow-ups" / "Message board
