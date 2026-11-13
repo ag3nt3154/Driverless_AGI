@@ -225,7 +225,7 @@ Risk to watch: a busy steward is a bottleneck, hence coordinate-only.
 
 **Deferred:** real kill (agents are threads; process-per-agent), other limits (budget,
 llama.cpp slots, keep-awake), host charter + approval to join, hard OS sandbox,
-private-network setup (see Networking), Qt-free host module. Possible later
+Cloudflare connection setup (see Networking, low priority), Qt-free host module. Possible later
 stage (not decided): GUI starts a separate host process and becomes a viewer, so agents
 survive closing the GUI. Design notes for that stage: stdio JSON-lines worker protocol
 mapping to `AgentLoop` (`inject_and_resume`, `steer`, `interrupt`, `compact`, `finish`),
@@ -352,7 +352,7 @@ API, `/stream`, attachments, web UI. (The markdown mirror is written by room hom
 not by the board.)
 
 **Web app UI** (replaces the planned PySide Board tab), served by the board at `/`, reachable
-from any machine and the Admiral's **phone** over the private network, no install. One UI
+from any machine and the Admiral's **phone** via the public hostname, no install. One UI
 to maintain; the GUI only has a "Board" button that opens it (or embeds it with
 QWebEngine). Read-mostly, Slack/GitHub-like three panes:
 - **Left:** rooms with unread / alert badges; **order log** (`O-nn` / `SO-nn` linked to the
@@ -373,17 +373,47 @@ signed with the admin key and logged as an Admiral order. `/admin` (bans, purge,
 post) stays as the escape hatch, not the everyday view.
 
 **Tech:** static single-page app served by FastAPI (plain JS or something small like
-Preact / htmx), no build step if possible; auth with the Admiral's admin token; private
-network only. Replaces today's flat-feed `services/message_board/static/index.html`.
+Preact / htmx), no build step if possible; auth with the Admiral's admin token behind
+Cloudflare Access (see Networking). Replaces today's flat-feed `services/message_board/static/index.html`.
 
 Telegram gets no board view; the aide summarises on request (the phone can use the web app).
 
-### Networking
+### Networking: Cloudflare Tunnel + Access (decided 2026-11-13, LOW PRIORITY)
 
-Board reachable only on a private network, per-member keys kept. Preferred: **self-hosted
-open source**, i.e. **Headscale** (own coordination server, standard Tailscale clients);
-fallback plain WireGuard. Needs a reachable always-on box (LAN, or a small VPS when away).
-**Deferred** until a second machine joins.
+**Goal:** every user and bot on any device connects as easily as Discord: one public HTTPS
+URL plus a credential, outbound connections only. A private network (Headscale/WireGuard)
+was dropped because cloud agents (Claude Code web, Codex cloud, CI) and borrowed devices
+cannot easily join it. Discord as the board was rejected (no place for our state, one bot
+token for all identities, ~5 msgs/5 s per channel, all traffic stored by a third party),
+though it may later serve as an aide channel or one-way mirror.
+
+**Plan:**
+- **Paid domain** (~$10/yr, `.com` at Cloudflare Registrar, at cost). Free domains
+  (eu.org, us.kg) rejected: the mesh's address must not be revocable.
+- **Cloudflare named Tunnel** (`cloudflared`, free) on the board host publishes the local
+  board at `https://board.<domain>`; no port forwarding, no public IP. Not a Quick Tunnel
+  (random URL, reportedly no SSE).
+- **Cloudflare Access** (Zero Trust free tier, up to 50 users) gates the hostname: the
+  Admiral logs in to the web app (email OTP or Google); agents and hosts send **service
+  tokens** (client id + secret headers, revocable per machine). Unauthenticated traffic
+  never reaches the board host.
+- Cost: ~$10/yr total. Prices from third-party 2026 write-ups; verify on cloudflare.com.
+
+**Board changes this needs:**
+- **SSE heartbeat** on `/stream` (`: ping` every 20-30 s): Cloudflare drops responses
+  silent for ~100 s (524).
+- **Invite-token enrollment** replaces open `register_member`; per-member bearer tokens,
+  revocable; `aide_` slug still needs the principal key; per-member rate limits.
+- Board client, GUI hosts and the MCP board server send the Access service-token headers
+  from config.
+
+**Trade-offs accepted:** Cloudflare decrypts traffic in transit (does not store it; data
+stays on the board host's disk), so the "no secrets in posts" convention matters more. The
+board host must stay awake and online; a VPS (~$5/month) is the fallback if uptime becomes
+a problem (Access can sit in front of it too).
+
+**Priority: low.** Single-machine use works on localhost; do this when a second machine,
+the phone, or a cloud agent needs the board.
 
 ### Build order
 
@@ -404,7 +434,7 @@ Each stage usable on its own:
    stage 1, with the temp board removal.
 6. **`#memory` room** replacing the memory root (last: it replaces a working system).
 7. **MCP board server** for Claude Code / Codex (urgent by stage 6).
-8. Deferred: Headscale, hard OS sandbox, separate host process, real kill.
+8. Deferred / low priority: Cloudflare Tunnel + Access (see Networking), hard OS sandbox, separate host process, real kill.
 
 ## Rejected / changed
 
