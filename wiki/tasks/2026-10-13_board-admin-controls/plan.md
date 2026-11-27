@@ -312,7 +312,7 @@ purged posts for every viewer.
 
 ### Subtask 9: Docs ✅ Complete
 
-- Update `wiki/board-admin-controls-launcher-key.md` with the reserved `board-admin` identity,
+- Update `wiki/decisions/board-admin-controls-launcher-key.md` with the reserved `board-admin` identity,
   the separate admin tab vs user tabs, and the "Duplicate tab copies sessionStorage" caveat.
 
 ## Workspace

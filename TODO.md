@@ -4,7 +4,7 @@
   cancellation is now scoped to the interrupted loop (`tests/test_subagent_owner.py`).
 - [x] 2026-10-09: Fix GUI freeze while typing long drafts in the composer
   (`e7601d9c`): AsNeeded scrollbar + wrap + auto-grow hung Qt; `_fit_editor` now owns the
-  scrollbar policy. See `wiki/composer-scrollbar-wrap-feedback-hang.md`.
+  scrollbar policy. See `wiki/notes/composer-scrollbar-wrap-feedback-hang.md`.
 - [x] 2026-10-08: Inspect llama.cpp prefix-cache capacity and update rules at
   `000bee54a544`; findings saved in central memory (`llama-cpp-prefix-cache.md`).
   Verified `/slots` debug text and trace logs; no built-in saved-RAM-prefix listing endpoint.
@@ -508,7 +508,7 @@
   passing (`tests/test_continuation.py`, 25 passed, covering
   `TestCompactionStartedCallback`, `TestCompactionStartedFired`,
   `TestFullCompaction`, and `TestGarbledLoopRecovery`), and README.md,
-  TODO.md, `wiki/architecture.md`, and `wiki/index.md` updated to document
+  TODO.md, `wiki/design/architecture.md`, and `wiki/index.md` updated to document
   the feature.
 
 - **`/revise-history [n]` slash command** — fully implemented per

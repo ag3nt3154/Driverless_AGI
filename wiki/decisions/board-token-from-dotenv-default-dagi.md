@@ -19,7 +19,7 @@ updated: 2026-10-10
 - **The token file is gone.** The generated `.dagi/board/token` (`TOKEN_PATH`, `read_token`,
   `ensure_token`) was removed and an existing file is ignored.
 - **`serve --no-token` is the only tokenless mode.** It is loopback only and mutually exclusive
-  with `--token`; it exists for the GUI's private temp board (see [[gui-temp-board-lifecycle]]).
+  with `--token`; it exists for the GUI's private temp board (see [gui-temp-board-lifecycle](../decisions/gui-temp-board-lifecycle.md)).
 
 ## Alternatives rejected
 

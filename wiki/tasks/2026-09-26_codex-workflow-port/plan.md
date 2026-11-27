@@ -303,7 +303,7 @@ record if the current session cannot refresh its skill catalog without a restart
   `.dagi/skills/do-TDD/SKILL.md`, `.dagi/skills/merging-git-branch/SKILL.md`,
   `.dagi/subagents/compact/prompt.md`, `AGENTS.md`, `README.md`, `agent/_system_prompt.py`,
   `agent/loop.py`, `wiki/index.md`, `wiki/notes/index.md`,
-  `wiki/notes/workflow-review-2026-09-20.md`, and `wiki/workflows.md`.
+  `wiki/notes/workflow-review-2026-09-20.md`, and `wiki/design/workflows.md`.
 - No staged changes existed at setup. Preserve this baseline; changes to overlapping files
   require hunk-level inspection. Existing source changes must not enter this task's commits.
 - Before implementation edits, save the current binary Git diff and an explicit affected-file

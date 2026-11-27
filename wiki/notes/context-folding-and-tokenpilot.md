@@ -6,7 +6,7 @@ updated: 2026-10-21
 ---
 
 Knowledge note from the 2026-10-21 research. Proposal 2 in
-[explore-radical-architecture-proposals-2026-10](explore-radical-architecture-proposals-2026-10.md).
+[explore-radical-architecture-proposals-2026-10](../todo/explore-radical-architecture-proposals-2026-10.md).
 
 ## Cache rule behind both
 

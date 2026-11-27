@@ -27,7 +27,7 @@ Spec: decisions D1–D15 and S0 results in [`research.md`](research.md).
 - Compiler (D8): deterministic; model cleanup may only delete, rename, parameterize and flag steps; it can never add a locator.
 - Repair (D7): offered on halt in chat, never automatic; re-run from step 1 by default; resume from step N only if that step's pre-check passes.
 - Tests (D12): unit tests run anywhere with fake drivers; desktop tests use marker `desktop` and are skipped unless `DAGI_DESKTOP_TESTS=1`; run unsandboxed.
-- Tool registration order is the schema order (`wiki/tool-registration-order-is-schema-order.md`): update `tests/test_tool_registry_contract.py` in the same change that adds tools.
+- Tool registration order is the schema order (`wiki/notes/tool-registration-order-is-schema-order.md`): update `tests/test_tool_registry_contract.py` in the same change that adds tools.
 - Python: call `C:\Users\alexr\miniconda3\envs\dagi\python.exe -u -m pytest -q -p no:pytest-qt …` directly (no `conda run`).
 
 ---

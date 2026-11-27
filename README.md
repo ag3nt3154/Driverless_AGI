@@ -3,7 +3,7 @@
 GUI composer freeze fixed 2026-10-09 (`e7601d9c`): typing a long draft could hang the
 PySide window ("Not responding") when text wrapped as the box grew. The composer
 now has no scrollbar until it reaches its height cap — see
-[wiki](wiki/composer-scrollbar-wrap-feedback-hang.md).
+[wiki](wiki/notes/composer-scrollbar-wrap-feedback-hang.md).
 
 The message board is a standalone app with a browser composer; the desktop GUI connects to it
 and uses a private temporary board when the configured central board is unavailable. See

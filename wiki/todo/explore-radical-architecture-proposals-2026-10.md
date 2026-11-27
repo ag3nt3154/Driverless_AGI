@@ -35,7 +35,7 @@ conversation only, not effects.
    not truncated to `.dagi/temp` (Recursive Language Models, 2512.24601: +26% vs compaction).
    Evict on cache-stable boundaries (TokenPilot, 2606.17016: 56–87% cost cut); matters for
    llama.cpp and DeepSeek prefix caching. Detail and dagi cache-breakers:
-   [context-folding-and-tokenpilot](context-folding-and-tokenpilot.md).
+   [context-folding-and-tokenpilot](../notes/context-folding-and-tokenpilot.md).
 3. **Structured blackboard.** Peers mutate typed shared state (tasks, claims, artifacts,
    status) by schema-validated JSON Patch committed by a deterministic kernel; mentions and
    wake-ups are derived from state changes. Targets the ping-pong class, R34, and atomic
@@ -53,7 +53,7 @@ conversation only, not effects.
    is now an open mesh of always-on agents (board -> rooms -> threads); PR-level threads with
    intent-derived state replace tickets; the harness no longer auto-posts `[done]`
    (`pyside_gui/agent_session.py::_report_turn_end`). Full design:
-   [message-board-agent-mesh-design](message-board-agent-mesh-design.md).
+   [message-board-agent-mesh-design](../design/message-board-agent-mesh-design.md).
 4. **Experience → playbook.** Automatic reflector → curator loop writing itemized delta
    bullets with helpful/harmful counters (ACE, 2510.04618); compile the grimoire wiki into
    skills (WikiSkill, 2608.27454: small models + evolved skills beat larger models; skills

@@ -18,7 +18,7 @@ to continue" line, or the D10 line on main that lists peers that are still activ
 
 Stopping the agent's **own** work in progress is part of the pause, and is still correct:
 `AgentLoop.interrupt()` kills its own bash, code scripts and owner-scoped subagents
-([[subagent-cancellation-is-owner-scoped]]).
+([subagent-cancellation-is-owner-scoped](../decisions/subagent-cancellation-is-owner-scoped.md)).
 
 ## Why
 

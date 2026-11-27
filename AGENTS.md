@@ -10,13 +10,15 @@ The message board is a standalone browser app; the desktop GUI shows a read-only
 private throwaway board only while the configured central board is unavailable.
 In the GUI, the main agent can also `spawn_agent` visible, steerable peer agents that take tasks
 and report results over the board; typed subagents stay the headless/isolated path
-([wiki](wiki/model-spawned-gui-peers.md)).
+([wiki](wiki/design/model-spawned-gui-peers.md)).
 
 ## Rules
 
-- Knowledge (architecture, decisions, errors, notes, todos) goes to `wiki`, including `tasks/` (specs and plans).
+- Feature requests: follow `wiki/requests/PROTOCOL.md`.
+- Knowledge goes to `wiki/` by type: `design/`, `decisions/`, `notes/` (facts, errors + fixes,
+  gotchas), `todo/`; `requests/` holds feature requests; `tasks/` keeps older specs and plans.
 - ESC / pause only pauses the targeted agent: no board posts, wake-ups, closes or cascades;
-  only user-facing info/displays may be added ([wiki](wiki/esc-pause-only-pauses.md)).
+  only user-facing info/displays may be added ([wiki](wiki/decisions/esc-pause-only-pauses.md)).
 
 ### Behavioral guidelines
 
@@ -40,10 +42,14 @@ and report results over the board; typed subagents stay the headless/isolated pa
 
 ## Commands & Environment
 
-- Python env `dagi` (`DEFAULT_PYTHON_ENV`) for all scripts and installs.
-- Install from the repo root: `python -m pip install -r requirements-core.txt`; add
+- Conda env: `dagi` (Python 3.14; created from `environment.yml`, plus `requirements-*.txt`
+  groups). Already set up on this machine at `C:\Users\alexr\anaconda3\envs\dagi`. Use it for all
+  scripts and installs (`DEFAULT_PYTHON_ENV`); never create another env or install into `base`.
+- Install missing groups from the repo root: `python -m pip install -r requirements-core.txt`; add
   `-r requirements-gui.txt`, `-r requirements-tui.txt` or `-r requirements-tools.txt` as needed.
-- Tests: `C:\Users\alexr\miniconda3\envs\dagi\python.exe -u -m pytest -q -p no:pytest-qt`.
+- Tests (default Verify for feature requests): `python -u -m pytest -q -p no:pytest-qt` with the
+  `dagi` env's interpreter (here `C:\Users\alexr\anaconda3\envs\dagi\python.exe`). GUI suite
+  (`pyside_gui/tests`) only when a request touches the GUI and names it in its Verify.
   `conda run` fully buffers stdout when not on a TTY (looks like a hang) — call the env's
   interpreter directly with `-u`. pytest-qt must be disabled as `-p no:pytest-qt` (not `no:qt`).
   `testpaths = ["tests"]`: a bare run skips the GUI suite; also run `pyside_gui/tests` (unsandboxed).
@@ -55,6 +61,7 @@ and report results over the board; typed subagents stay the headless/isolated pa
 
 ## Memory
 
-- Project wiki: `wiki` (architecture, errors log, notes and terms, todos, reviews).
-- Offline PyTorch wheel requests and verified ZIP bundle: [Windows x64 / Python 3.13 reference](wiki/pytorch-offline-windows-python313.md).
+- Project wiki: `wiki/` in this repo (layout above). Cross-project knowledge and the user profile
+  stay in the shared wiki `G:\My Drive\black_grimoire\wiki\knowledge\`.
+- Offline PyTorch wheel requests and verified ZIP bundle: [Windows x64 / Python 3.13 reference](wiki/notes/pytorch-offline-windows-python313.md).
 - Required checkpoints (see `enter-workflow`)

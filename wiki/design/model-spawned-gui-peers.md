@@ -15,7 +15,7 @@ The call is async: it returns the handle at once.
 - Result: when a peer's turn ends, the peer posts `@<spawner> [done] <≤500 head>` with
   `handoff_<handle>.md` attached, or `[max-continuations]` / `[error]` (server-error pause too).
   Completion = `write_handoff`; the loop's continuation prompt already enforces it.
-- ESC posts nothing ([[esc-pause-only-pauses]]). ESC on main lists active peers (display only).
+- ESC posts nothing ([esc-pause-only-pauses](../decisions/esc-pause-only-pauses.md)). ESC on main lists active peers (display only).
 - `max_spawned_agents` (default 4, model-spawned only): at the limit, close the LRU idle peer
   whose `last_outcome == "done"`; otherwise `spawn_agent` returns an error that lists peers.
 - `board_members` lists online board handles (no busy state; presence lags ~30 s).

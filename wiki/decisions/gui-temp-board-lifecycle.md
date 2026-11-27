@@ -31,7 +31,7 @@ runtime record.
 **Spawn the temp board with `serve --no-token`.** The GUI calls `load_dotenv()`, so its environment,
 and therefore the temp board child's, contains `DAGI_BOARD_TOKEN` whenever `.env` sets it. Without
 `--no-token`, `serve` resolves that token (or the `dagi` default; see
-[[board-token-from-dotenv-default-dagi]]). The GUI's tokenless client then gets 401 on every
+[board-token-from-dotenv-default-dagi](../decisions/board-token-from-dotenv-default-dagi.md)). The GUI's tokenless client then gets 401 on every
 authenticated endpoint. `tests/test_board_runtime.py::test_temp_board_lifecycle_live` guards this.
 
 ## Alternatives rejected
