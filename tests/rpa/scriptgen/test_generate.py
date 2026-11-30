@@ -202,7 +202,10 @@ def test_secret_shown_in_a_locator_refuses_to_generate():
     entries = _entries()
     entries[4] = dict(entries[4], value=SECRET)
     entries[7] = dict(entries[7], locators=[{"aria": {"name": SECRET, "role": "button"}}])
-    with pytest.raises(ScriptGenError, match="secret value"):
+    with pytest.raises(ScriptGenError, match="secret NOTE_PW") as err:
+        _generate(entries, params={}, secrets={"NOTE_PW": {"act": 3}})
+    assert SECRET not in str(err.value)
+    with pytest.raises(ScriptGenError):
         _generate(entries, params={}, secrets={"NOTE_PW": {"act": 3}})
 
 
@@ -292,3 +295,47 @@ def test_awkward_strings_stay_literal():
     tree = ast.parse(gen.source)
     consts = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant) and isinstance(n.value, str)}
     assert odd in consts
+
+
+# -- review round 1 (PR #5) ----------------------------------------------------------------
+
+@pytest.mark.parametrize("secret", ["pw x-#1", 'p"w\\x y', "hunter2hunter"])
+def test_secret_in_a_later_window_title_is_never_written(secret):
+    entries = _entries()
+    entries[4] = dict(entries[4], value=secret, expect_candidates=[{"window": f"Hi {secret}"}])
+    # a later desktop act also sees a window title with the secret in it
+    entries[9] = dict(entries[9], expect_candidates=[{"window": f"Saved {secret}"},
+                                                     {"present": {"uia": {"automation_id": "SecondaryButton"}}}])
+    gen = _generate(entries, params={}, secrets={"NOTE_PW": {"act": 3}})
+    import re as _re
+    for form in {secret, _re.escape(secret), json.dumps(secret)[1:-1], repr(secret)[1:-1]}:
+        assert form not in gen.source and form not in json.dumps(gen.provenance)
+    assert "ctx.wait_window(" not in gen.source.split("\ndef run(", 1)[1]
+    assert 'ctx.wait_present(win_1, [{"uia": {"automation_id": "SecondaryButton"}}], timeout=10)' in gen.source
+
+
+def test_secret_in_a_root_title_refuses_to_generate():
+    entries = _entries()
+    entries[4] = dict(entries[4], value="hunter22")
+    entries[9] = dict(entries[9], root={"app": "x", "kind": "window", "title_re": r"^hunter\d+\ \-\ Notepad$"})
+    with pytest.raises(ScriptGenError, match="NOTE_PW"):
+        _generate(entries, params={}, secrets={"NOTE_PW": {"act": 3}})
+
+
+@pytest.mark.parametrize("secret", ["a", "pw", "test", "Notepad"])
+def test_short_or_common_secret_does_not_trip_on_the_helper_block(secret):
+    entries = _entries()
+    entries[4] = dict(entries[4], value=secret, expect_candidates=[])
+    if secret == "Notepad":  # really in the recording's titles: refused, naming the secret
+        with pytest.raises(ScriptGenError, match="NOTE_PW"):
+            _generate(entries, params={}, secrets={"NOTE_PW": {"act": 3}})
+    else:
+        gen = _generate(entries, params={}, secrets={"NOTE_PW": {"act": 3}})
+        assert 'ctx.secret("NOTE_PW")' in gen.source
+
+
+@pytest.mark.parametrize("name", ["win_1", "launched_1", "tab_3", "str", "pathlib", "main", "run", "Ctx",
+                                  "UiaBackend", "find_unique", "time"])
+def test_param_names_that_clash_are_refused(name):
+    with pytest.raises(ScriptGenError, match="clashes"):
+        _generate(params={name: {"act": 3}})

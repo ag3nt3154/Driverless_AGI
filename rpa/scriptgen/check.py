@@ -4,20 +4,25 @@ Replaces the YAML rule "cleanup never invents a locator" (D8) for scripts. `chec
 parses the script with `ast` and reports:
 
 - `locator_not_in_provenance`: a locator literal that was never observed (`provenance.json`);
-- `dynamic_locator`: a locator built from variables, which cannot be checked;
+- `dynamic_locator`: a locator that cannot be checked because it is built at run time (computed
+  keys, `dict(...)`, a comprehension, item assignment, or locator text inside a string);
+- `malformed_locator`: a locator dict with more than one key (a backend reads only the first);
 - `import_not_allowed` / `forbidden_call`: code outside the small allowed set;
 - `helper_block_missing` / `helper_block_changed`: the embedded helpers were edited;
 - `sensitive_removed` (report only): a `sensitive=True` confirm gate was dropped, so the
   caller can say so when it asks the Admiral to approve the diff.
 
 Only code outside the helper block is checked; the block itself must match `old_source`.
-Every dict literal whose single key is a locator kind counts as a locator, wherever it is
-(a list in a variable, a loop), not only one written inline in a helper call.
+Every dict literal with a locator-kind key counts as a locator, wherever it is (a list in a
+variable, a loop), not only one written inline in a helper call; anything else that could build
+one at run time is refused. The check is a guard for edits the Admiral reviews as a diff, not a
+sandbox. Callers must pass `old_source` (FR-0004 does): without it the helper block is not compared.
 """
 from __future__ import annotations
 
 import ast
 import json
+import re
 from collections import Counter
 from dataclasses import dataclass
 
@@ -33,10 +38,10 @@ REPORT_ONLY = frozenset({"sensitive_removed"})
 #: modules (subprocess, os, shutil, socket, urllib, ctypes, importlib, ...) are left out on
 #: purpose: the helper block already does the one launch a script needs.
 ALLOWED_STDLIB = frozenset({
-    "__future__", "datetime", "time", "calendar", "zoneinfo", "pathlib", "re", "json", "csv", "math",
+    "__future__", "datetime", "time", "calendar", "zoneinfo", "pathlib", "re", "csv", "math",
     "decimal", "fractions", "statistics", "string", "textwrap", "itertools", "functools", "collections",
     "dataclasses", "typing", "enum", "random", "uuid",
-})
+})  # no json: it would turn a string into an unchecked locator
 #: Third-party packages the backends use (wiki/design/rpa-scripts.md, "Script shape").
 ALLOWED_THIRD_PARTY = frozenset({"uiautomation", "selenium", "mss", "PIL", "psutil"})
 _FORBIDDEN_CALLS = frozenset({"__import__", "eval", "exec", "compile"})
@@ -84,15 +89,42 @@ def _outside(tree: ast.AST, span: "tuple[int, int] | None"):
         yield node
 
 
+_LOCATOR_TEXT_RE = re.compile(r"""["'](?:uia|css|aria|coords|ocr|image)["']\s*:""")
+
+
 def _locator_nodes(tree, span):
-    """(line, locator dict or None if not a literal) for every locator-shaped dict."""
-    for node in _outside(tree, span):
-        if (isinstance(node, ast.Dict) and len(node.keys) == 1 and isinstance(node.keys[0], ast.Constant)
-                and node.keys[0].value in LOCATOR_KINDS):
+    """(line, locator dict | None, problem kind) for every locator, or anything that could build one.
+
+    The kind is "" for a checkable literal locator, else `dynamic_locator` / `malformed_locator`.
+    """
+    nodes = list(_outside(tree, span))
+    literal_keys = set()  # the key node of each single-key literal locator
+    for node in nodes:
+        if isinstance(node, ast.Dict):
+            keys = node.keys
+            if any(k is None or not isinstance(k, ast.Constant) for k in keys):
+                yield node.lineno, None, "dynamic_locator"
+                continue
+            if not any(k.value in LOCATOR_KINDS for k in keys):
+                continue
+            if len(keys) != 1:
+                yield node.lineno, None, "malformed_locator"
+                continue
+            literal_keys.add(id(keys[0]))
             try:
-                yield node.lineno, ast.literal_eval(node)
+                yield node.lineno, ast.literal_eval(node), ""
             except ValueError:
-                yield node.lineno, None
+                yield node.lineno, None, "dynamic_locator"
+        elif isinstance(node, ast.DictComp):
+            yield node.lineno, None, "dynamic_locator"
+        elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "dict":
+            yield node.lineno, None, "dynamic_locator"
+        elif isinstance(node, ast.keyword) and node.arg in LOCATOR_KINDS:
+            yield node.lineno, None, "dynamic_locator"
+    for node in nodes:
+        if isinstance(node, ast.Constant) and isinstance(node.value, str) and id(node) not in literal_keys:
+            if node.value in LOCATOR_KINDS or _LOCATOR_TEXT_RE.search(node.value):
+                yield node.lineno, None, "dynamic_locator"
 
 
 def _key(locator) -> str:
@@ -102,8 +134,9 @@ def _key(locator) -> str:
 def extract_locators(source: str) -> list[dict]:
     """Every literal locator in the script outside the helper block, in source order."""
     tree = ast.parse(source)
-    found = sorted(_locator_nodes(tree, _block_lines(source)), key=lambda item: item[0])
-    return [loc for _, loc in found if loc is not None]
+    found = sorted((item for item in _locator_nodes(tree, _block_lines(source)) if item[1] is not None),
+                   key=lambda item: item[0])
+    return [loc for _, loc, _ in found]
 
 
 def _sensitive_calls(tree, span) -> Counter:
@@ -152,10 +185,13 @@ def check_script(source: str, provenance: dict, *, old_source: "str | None" = No
         problems.append(Problem("helper_block_changed", "the dagi helper block was edited", span[0]))
 
     observed = {_key(loc) for loc in (provenance or {}).get("locators") or []}
-    for line, loc in sorted(_locator_nodes(tree, span), key=lambda item: item[0]):
-        if loc is None:
-            problems.append(Problem("dynamic_locator", "a locator built from variables cannot be checked "
-                                    "against the recording; write it as a literal", line))
+    for line, loc, kind in sorted(_locator_nodes(tree, span), key=lambda item: (item[0], item[2])):
+        if kind == "malformed_locator":
+            problems.append(Problem(kind, "a locator must have exactly one key (uia/css/aria/coords/ocr/image)",
+                                    line))
+        elif kind:
+            problems.append(Problem(kind, "a locator built at run time cannot be checked against the "
+                                    "recording; write it as a literal", line))
         elif _key(loc) not in observed:
             problems.append(Problem("locator_not_in_provenance",
                                     f"locator {_key(loc)} was never observed in a recording", line))

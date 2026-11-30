@@ -103,3 +103,34 @@ def test_removed_sensitive_flag_is_reported_not_blocking(gen):
 
 def test_syntax_error_is_a_problem(gen):
     assert _kinds(check_script(gen.source + "\ndef (:\n", gen.provenance)) == ["syntax_error"]
+
+
+# -- review round 1 (PR #5) ----------------------------------------------------------------
+
+@pytest.mark.parametrize("snippet", [
+    '[{"css": "#evil", "uia": {"name": "ok"}}]',  # extra key: the backend reads only the first
+    '[{"c" + "ss": "#evil"}]',                    # computed key
+    '[dict(css="#evil")]',
+    '[{k: "#evil" for k in ["css"]}]',
+    '[{**{"css": "#evil"}}]',
+])
+def test_hidden_locator_forms_are_flagged(gen, snippet):
+    new = _edit(gen.source, "    ctx.close_window(launched_1)\n",
+                f"    ctx.click(launched_2, {snippet})\n    ctx.close_window(launched_1)\n")
+    problems = check_script(new, gen.provenance, old_source=gen.source)
+    assert problems and all(p.blocking for p in problems), snippet
+
+
+def test_locator_assembled_by_item_assignment_is_flagged(gen):
+    new = _edit(gen.source, "    ctx.close_window(launched_1)\n",
+                '    loc = {}\n    loc["css"] = "#evil"\n    ctx.click(launched_2, [loc])\n'
+                "    ctx.close_window(launched_1)\n")
+    assert "dynamic_locator" in _kinds(check_script(new, gen.provenance, old_source=gen.source))
+
+
+def test_locator_parsed_from_a_string_is_flagged(gen):
+    new = _edit(gen.source, "    ctx.close_window(launched_1)\n",
+                "    import json\n    ctx.click(launched_2, json.loads('[{\"css\": \"#evil\"}]'))\n"
+                "    ctx.close_window(launched_1)\n")
+    kinds = _kinds(check_script(new, gen.provenance, old_source=gen.source))
+    assert "import_not_allowed" in kinds and "dynamic_locator" in kinds

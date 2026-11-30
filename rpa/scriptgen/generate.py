@@ -17,6 +17,9 @@ written to the script or its provenance.
 """
 from __future__ import annotations
 
+import ast
+import builtins
+import functools
 import json
 import keyword
 import pathlib
@@ -44,6 +47,8 @@ _VALUE_ACTIONS = {"set_value", "type", "key", "select", "scroll", "upload"}
 _ENV_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _EXPECT_ORDER = ("window", "present", "value_equals")
 _EXPECT_TIMEOUT = 10
+_GENERATED_VAR_RE = re.compile(r"^(launched|win|tab)_\d+$")
+_SHORT_SECRET = 4  # shorter secrets are matched as whole strings only (as in core.has_short_secret)
 
 
 class ScriptGenError(RpaError):
@@ -167,6 +172,21 @@ def _root_kind(desc: dict) -> str:
 
 # -- params and secrets -----------------------------------------------------------------
 
+@functools.cache
+def _reserved_names() -> frozenset:
+    """Builtins, every top-level name of every template (imports included), run/main/ctx."""
+    names = set(dir(builtins)) | {"run", "main", "ctx"}
+    for template in TEMPLATE_ORDER:
+        for node in ast.parse(_template_text(template)).body:
+            if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                names.add(node.name)
+            elif isinstance(node, ast.Assign):
+                names |= {t.id for t in node.targets if isinstance(t, ast.Name)}
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                names |= {(a.asname or a.name).split(".")[0] for a in node.names}
+    return frozenset(names)
+
+
 def _acts_of(spec: dict, what: str, key: str) -> list[int]:
     acts = spec.get("act") if isinstance(spec, dict) else None
     acts = [acts] if isinstance(acts, int) and not isinstance(acts, bool) else acts
@@ -184,6 +204,8 @@ def _plan_values(params: dict, secrets: dict, acts_by_n: dict[int, dict]):
         if not isinstance(name, str) or not name.isidentifier() or keyword.iskeyword(name) or name == "ctx" \
                 or name.startswith("_"):
             raise ScriptGenError(f"param name {name!r} is not a usable Python identifier")
+        if name in _reserved_names() or _GENERATED_VAR_RE.match(name):
+            raise ScriptGenError(f"param name {name!r} clashes with a builtin, a helper or a generated variable")
         unknown = set(spec) - {"act", "type", "default"} if isinstance(spec, dict) else {"<not a dict>"}
         if unknown:
             raise ScriptGenError(f"param {name!r}: unknown field(s) {sorted(unknown)}")
@@ -224,16 +246,16 @@ def _bind(bound: dict, acts_by_n: dict, n: int, what: tuple[str, str]) -> None:
 # -- generation -------------------------------------------------------------------------
 
 class _Gen:
-    def __init__(self, bound: dict, specs: dict):
+    def __init__(self, bound: dict, specs: dict, secrets: list[tuple[str, int, str]]):
         self.bound = bound
         self.specs = specs
+        self.secrets = secrets  # (ENV, act n, recorded literal) of every declared secret
         self.lines: list[str] = []
         self.launch_vars: dict[int, str] = {}
         self.root_names: dict[tuple, str] = {}
         self.last_root: "tuple | None" = None
         self.kinds: set[str] = set()
         self.locators: list = []
-        self.secret_literals: list[str] = []
 
     def emit(self, line: str) -> None:
         self.lines.append("    " + line)
@@ -273,8 +295,6 @@ class _Gen:
         bound = self.bound.get(n)
         literal = value if isinstance(value, str) else None
         if bound is not None and bound[0] == "secret":
-            if literal:
-                self.secret_literals.append(literal)
             return f"ctx.secret({_lit(bound[1])})", literal
         if isinstance(value, dict) and "secret_env" in value:
             env = value["secret_env"]
@@ -335,8 +355,8 @@ class _Gen:
                     arg = name if self.specs[name]["type"] == "str" else f"str({name})"
                     self.emit(f"ctx.wait_text({root}, {arg}, timeout={_EXPECT_TIMEOUT})")
                     return
-                if literal and literal in json.dumps(cand, ensure_ascii=False):
-                    continue  # would bake in (or leak) the recorded param/secret value
+                if (literal and _mentions(cand, literal)) or any(_mentions(cand, sec) for _, _, sec in self.secrets):
+                    continue  # would bake in the recorded param value, or leak a secret
                 if key == "window":
                     if kind != "window" or not isinstance(spec, str):
                         continue
@@ -353,9 +373,57 @@ class _Gen:
                     return
 
 
-def _leaks(secret: str, text: str) -> bool:
-    forms = {secret, json.dumps(secret)[1:-1], json.dumps(secret, ensure_ascii=False)[1:-1], repr(secret)[1:-1]}
-    return any(f and f in text for f in forms)
+def _mentions(obj: Any, secret: str) -> bool:
+    """True if any string inside `obj` contains `secret` (equals it, for a short secret)."""
+    if isinstance(obj, str):
+        return secret in obj if len(secret) >= _SHORT_SECRET else obj == secret
+    if isinstance(obj, dict):
+        return any(_mentions(k, secret) or _mentions(v, secret) for k, v in obj.items())
+    if isinstance(obj, (list, tuple)):
+        return any(_mentions(v, secret) for v in obj)
+    return False
+
+
+def _unregex(text: str) -> str:
+    """A title/url pattern read back as text: each digit-run pattern becomes a mark, escapes are dropped."""
+    return re.sub(r"\\(.)", r"\1", text.replace(r"\d+", "\x00"))
+
+
+def _reveals(text: str, secret: str) -> bool:
+    if _mentions(text, secret):
+        return True
+    marked = re.sub(r"\d+", "\x00", secret)
+    if len(marked.replace("\x00", "")) < _SHORT_SECRET:
+        return False
+    return marked in _unregex(text) or secret in _unregex(text)
+
+
+def _strings(obj: Any):
+    if isinstance(obj, str):
+        yield obj
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            yield from _strings(k)
+            yield from _strings(v)
+    elif isinstance(obj, (list, tuple)):
+        for v in obj:
+            yield from _strings(v)
+
+
+def _check_no_secret(source: str, provenance: dict, secrets: list[tuple[str, int, str]]) -> None:
+    """Refuse if a declared secret's recorded value (raw, or as a title/url pattern) is in any
+    string `run()` contains or in the provenance. The helper block is not scanned: it holds no
+    recorded data, and a short secret would always match somewhere in it."""
+    run_def = next(n for n in ast.parse(source).body if isinstance(n, ast.FunctionDef) and n.name == "run")
+    texts = [(f"script.py line {n.lineno}", n.value) for n in ast.walk(run_def)
+             if isinstance(n, ast.Constant) and isinstance(n.value, str)]
+    texts += [("provenance.json", t) for t in _strings(provenance)]
+    for env, n, secret in secrets:
+        for where, text in texts:
+            if _reveals(text, secret):
+                raise ScriptGenError(
+                    f"secret {env} (act {n}) also appears in what the recording observed ({where}: a "
+                    "locator, title, URL or wait); re-record without showing it on screen, or edit the trace")
 
 
 def generate_script(entries: list[dict], *, name: str, description: str = "",
@@ -372,8 +440,10 @@ def generate_script(entries: list[dict], *, name: str, description: str = "",
                 raise ScriptGenError(f"trace has two acts numbered {e.get('n')}")
             acts_by_n[e.get("n")] = e
     bound, specs = _plan_values(params or {}, secrets or {}, acts_by_n)
+    declared = sorted((what[1], n, acts_by_n[n]["value"]) for n, what in bound.items()
+                      if what[0] == "secret" and isinstance(acts_by_n[n].get("value"), str) and acts_by_n[n]["value"])
 
-    gen = _Gen(bound, specs)
+    gen = _Gen(bound, specs, declared)
     for entry in body:
         kind = entry.get("kind")
         if kind == "launch":
@@ -436,13 +506,9 @@ def generate_script(entries: list[dict], *, name: str, description: str = "",
     locators.sort(key=lambda loc: json.dumps(loc, sort_keys=True, ensure_ascii=False))
     provenance = {"locators": locators, "template_version": version}
 
-    provenance_text = json.dumps(provenance, ensure_ascii=False)
-    for secret in gen.secret_literals:
-        if _leaks(secret, source) or _leaks(secret, provenance_text):
-            raise ScriptGenError("a recorded secret value also appears in a locator, title or wait of this "
-                                 "recording; re-record without showing it, or edit the trace")
     try:
         compile(source, f"<{name}/script.py>", "exec")
     except SyntaxError as exc:  # a generator bug, never the trace's fault
         raise ScriptGenError(f"generated script does not compile: {exc}") from exc
+    _check_no_secret(source, provenance, declared)
     return GeneratedScript(source=source, provenance=provenance)
