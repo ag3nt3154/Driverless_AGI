@@ -444,3 +444,42 @@ def test_templates_concatenate_without_name_collisions():
                 seen[n] = name
     source = "\n".join((TEMPLATES / f"{n}.py").read_text(encoding="utf-8") for n in ("core", "lock", "uia", "browser"))
     compile(source, "concatenated.py", "exec")
+
+
+# -- review round 1 (PR #4) ----------------------------------------------------------------
+
+AWKWARD = "p\u00e4ssw\"o'r\\d"  # non-ASCII, a double quote, a single quote and a backslash
+
+
+def _escaped_forms(secret):
+    return {secret, json.dumps(secret)[1:-1], repr(secret)[1:-1]}
+
+
+def test_awkward_secret_never_in_halt_json_or_outline(tmp_path, monkeypatch):
+    monkeypatch.setenv("AWK_PW", AWKWARD)
+    fb = FakeBackend([_el("Edit", "Password", secure=True), _el("Edit", "Echo", value=AWKWARD)],
+                     title=f"Win {AWKWARD}")
+
+    def run(*, ctx):
+        root = ctx.window(title_re="^Win ")
+        ctx.set_value(root, [{"uia": {"role": "Edit", "name": "Password"}}], ctx.secret("AWK_PW"))
+        ctx.click(root, [{"uia": {"role": "Button", "name": "Missing"}}])
+
+    assert core.main(run, argv=["--runs-dir", str(tmp_path)], backends=lambda: {"window": fb}, lock=None) == 2
+    halt = next(tmp_path.rglob("halt.json")).read_text(encoding="utf-8")
+    outline = next(tmp_path.rglob("outline.txt")).read_text(encoding="utf-8")
+    for blob in (halt, outline, json.dumps(json.loads(halt), ensure_ascii=False)):
+        for form in _escaped_forms(AWKWARD):
+            assert form not in blob
+
+
+def test_sensitive_close_window_with_locators_asks(tmp_path):
+    fb = FakeBackend([_el("Window", "Report")])
+
+    def run(*, ctx):
+        ctx.close_window(ctx.window(title_re="Fake.*"), [{"uia": {"role": "Window", "name": "Report"}}],
+                         sensitive=True)
+
+    assert core.main(run, argv=["--confirm", "deny", "--runs-dir", str(tmp_path)],
+                     backends=lambda: {"window": fb}, lock=None) == 5
+    assert fb.acts == []

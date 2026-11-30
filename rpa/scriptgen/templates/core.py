@@ -160,11 +160,26 @@ class Ctx:
             raise UsageError(f"this script has no {kind!r} backend") from None
 
     def redact(self, text):
+        """Hide every secret: raw, and as JSON or repr would escape it (`"`, `'`, backslash, non-ASCII)."""
         text = "" if text is None else str(text)
+        forms = set()
         for value in self._secrets:
             if value:
-                text = text.replace(value, "***")
+                forms |= {value, json.dumps(value)[1:-1], repr(value)[1:-1],
+                          json.dumps(value, ensure_ascii=False)[1:-1]}
+        for form in sorted(forms, key=len, reverse=True):
+            text = text.replace(form, "***")
         return text
+
+    def redact_obj(self, obj):
+        """`redact` applied to every string inside dicts/lists, before any serialisation."""
+        if isinstance(obj, str):
+            return self.redact(obj)
+        if isinstance(obj, dict):
+            return {k: self.redact_obj(v) for k, v in obj.items()}
+        if isinstance(obj, (list, tuple)):
+            return [self.redact_obj(v) for v in obj]
+        return obj
 
     @property
     def has_short_secret(self):
@@ -305,7 +320,9 @@ class Ctx:
                         and value is not None and not isinstance(value, Secret)):
                     raise Halt("refusing a literal value for a password field; use ctx.secret(...)",
                                locators=locators)
-                if not confirmed and action in GATED_ACTIONS and (sensitive or is_sensitive(element.get("name"))):
+                # An explicit sensitive=True always asks (also for close_window); otherwise
+                # gated actions ask when the element's own name is sensitive.
+                if not confirmed and (sensitive or (action in GATED_ACTIONS and is_sensitive(element.get("name")))):
                     self.confirm(f'Confirm: {action} on {element.get("role")} "{element.get("name")}" '
                                  f"in {root.app or root.title}?")
                     confirmed = True
@@ -439,11 +456,15 @@ class Ctx:
 
 # -- halt evidence ------------------------------------------------------------------------
 
-def format_outline(elements):
+def format_outline(elements, redact=str):
+    """One line per element. `redact` runs on each field before formatting (repr escapes)."""
     lines = []
     for e in elements:
         value = "[secure]" if e.get("secure") else e.get("value")
-        parts = [f'[{e.get("index")}] {e.get("role")} "{e.get("name") or ""}"']
+        if value is not None and not isinstance(value, str):
+            value = str(value)
+        value = None if value is None else redact(value)
+        parts = [f'[{e.get("index")}] {e.get("role")} "{redact(e.get("name") or "")}"']
         if e.get("automation_id"):
             parts.append(f'id={e["automation_id"]}')
         if value not in (None, ""):
@@ -469,7 +490,8 @@ def write_evidence(ctx, runs_dir, exc):
                                            "url": root.url},
         "time": _dt.datetime.now().isoformat(timespec="seconds"),
     }
-    (run_dir / "halt.json").write_text(ctx.redact(json.dumps(data, indent=2)), encoding="utf-8")
+    text = json.dumps(ctx.redact_obj(data), indent=2, ensure_ascii=False)
+    (run_dir / "halt.json").write_text(ctx.redact(text), encoding="utf-8")
     if root is not None:
         backend = ctx._backends.get(root.kind)
         try:
@@ -482,7 +504,7 @@ def write_evidence(ctx, runs_dir, exc):
             if ctx.has_short_secret:
                 text = "[outline withheld: a secret shorter than 4 characters cannot be redacted safely]\n"
             else:
-                text = ctx.redact(format_outline(backend.outline(root.id)))
+                text = ctx.redact(format_outline(backend.outline(root.id), redact=ctx.redact))
             (run_dir / "outline.txt").write_text(text, encoding="utf-8")
         except Exception:
             pass
