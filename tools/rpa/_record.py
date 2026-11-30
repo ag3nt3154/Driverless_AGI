@@ -1,16 +1,16 @@
 """tools/rpa/_record.py — rpa_record / rpa_save: capture a computer-use session as a
-trace, then compile it into a draft `workflow.yaml` (Subtask 13 / 14).
+trace, then generate a standalone, parameterized `script.py` from it (FR-0004).
 """
 from __future__ import annotations
 
+import ast
 from pathlib import Path
 
 from agent.base_tool import BaseTool
 from rpa import RpaError
-from rpa.compiler import apply_cleanup, compile_trace
+from rpa.scriptgen.generate import generate_script
 from rpa.store import WorkflowStore
 from rpa.trace import Recorder
-from rpa.workflow import dump_workflow
 from tools.ui._session import UiSession
 
 _RPA_SUBPATH = Path(".dagi") / "rpa"
@@ -34,13 +34,43 @@ def _error(exc: RpaError) -> str:
     return f"Error ({type(exc).__name__}): {exc}"
 
 
+def _run_def(tree: ast.Module) -> "ast.FunctionDef | None":
+    return next((n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "run"), None)
+
+
+def _usage(script: Path, fn: ast.FunctionDef) -> str:
+    """`python <script> --flag VALUE [--opt OPT]`, from run()'s keyword parameters."""
+    parts = ["python", str(script)]
+    for arg, default in zip(fn.args.kwonlyargs, fn.args.kw_defaults):
+        if arg.arg == "ctx":
+            continue
+        flag = "--" + arg.arg.replace("_", "-")
+        is_bool = isinstance(arg.annotation, ast.Name) and arg.annotation.id == "bool"
+        if is_bool:
+            parts.append(f"[{flag}]")
+        elif default is None:
+            parts.append(f"{flag} {arg.arg.upper()}")
+        else:
+            parts.append(f"[{flag} {arg.arg.upper()}]")
+    return " ".join(parts)
+
+
+def _secret_envs(tree: ast.Module) -> list[str]:
+    names = []
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "secret"
+                and node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value not in names):
+            names.append(node.args[0].value)
+    return names
+
+
 class RpaRecordTool(BaseTool):
     name = "rpa_record"
     description = (
         "Start recording a workflow: every successful computer_use_interact_with_window, "
         "and every computer_use_list_windows "
         "launch, is appended to a trace until rpa_save. Only one recording runs at "
-        "a time; refused if a workflow or trace already exists for this `name` "
+        "a time; refused if a script or trace already exists for this `name` "
         "(remove it or pick another name)."
     )
     _parameters = {
@@ -59,8 +89,12 @@ class RpaRecordTool(BaseTool):
         session = self.session
         if session.recorder is not None:
             return "Error (RpaError): already recording; call rpa_save first"
-        recorder = Recorder(_store_for(session), name, goal, driver_for=_driver_for(session))
+        store = _store_for(session)
         try:
+            if (store.dir(name) / "script.py").exists():
+                return (f"Error (RpaError): a script named {name!r} already exists; "
+                        "remove it first or pick a different name")
+            recorder = Recorder(store, name, goal, driver_for=_driver_for(session))
             recorder.start()
         except RpaError as exc:
             return _error(exc)
@@ -74,20 +108,28 @@ class RpaRecordTool(BaseTool):
 class RpaSaveTool(BaseTool):
     name = "rpa_save"
     description = (
-        "Stop the current recording and compile it to a draft workflow.yaml. `cleanup` "
-        "may delete, rename, parameterize and flag steps — never add or change a "
-        "locator: {\"op\":\"delete\",\"step\":id}, {\"op\":\"rename\",\"step\":id,\"to\":new_id}, "
-        "{\"op\":\"param\",\"step\":id,\"field\":\"value\",\"name\":p,\"default\":literal}, "
-        "{\"op\":\"flag\",\"step\":id,\"confirm\":\"once\"|\"every_run\"|null,\"sensitive\":bool,"
-        "\"expect_file\":path}. On error the recording stays open — fix `cleanup` and retry."
+        "Stop the current recording and generate a standalone Python script from it "
+        "(.dagi/rpa/<name>/script.py, plus provenance.json). `params` turns recorded values into "
+        "run() arguments / CLI flags: {\"report_date\": {\"act\": 3, \"type\": \"str\", "
+        "\"default\": \"...\"}} (`act` is the trace act number, or a list of them; type is "
+        "str|int|float|bool|Path; default is optional). `secrets` reads a recorded literal from an "
+        "env var instead: {\"PORTAL_PW\": {\"act\": 4}} (values typed as ${env:NAME} already are). "
+        "On error the recording stays open — fix the arguments and retry."
     )
     _parameters = {
         "type": "object",
         "properties": {
-            "cleanup": {
-                "type": "array",
-                "description": "Cleanup ops applied to the compiled draft before saving.",
-                "items": {"type": "object"},
+            "params": {
+                "type": "object",
+                "description": "Argument name -> {act, type?, default?}: recorded values that become run() arguments.",
+            },
+            "secrets": {
+                "type": "object",
+                "description": "ENV_NAME -> {act}: recorded literals the script reads from the environment.",
+            },
+            "description": {
+                "type": "string",
+                "description": "One line for the script's docstring and --help (default: the recording goal).",
             },
         },
     }
@@ -95,27 +137,36 @@ class RpaSaveTool(BaseTool):
     def __init__(self, session: UiSession) -> None:
         self.session = session
 
-    def run(self, cleanup: "list | None" = None) -> str:
+    def run(self, params: "dict | None" = None, secrets: "dict | None" = None,
+            description: "str | None" = None) -> str:
         session = self.session
         recorder = session.recorder
         if recorder is None:
             return "Error (RpaError): not recording; call rpa_record first"
 
-        entries = recorder.entries()
         try:
-            workflow = compile_trace(entries, recorder.name, recorder.goal)
-            workflow = apply_cleanup(workflow, cleanup or [])
+            generated = generate_script(
+                recorder.entries(), name=recorder.name, description=description or recorder.goal,
+                params=params or None, secrets=secrets or None,
+            )
         except RpaError as exc:
-            return _error(exc)  # recorder stays active: fix cleanup and retry
+            return _error(exc)  # recorder stays active: fix params/secrets and retry
 
-        store = _store_for(session)
-        store.save(workflow, status="draft")
+        directory = _store_for(session).dir(recorder.name)
+        script = generated.write(directory)
         recorder.stop()
         session.recorder = None
 
-        yaml_path = store.dir(workflow.name) / "workflow.yaml"
-        yaml_text = dump_workflow(workflow)
-        return (
-            f"saved draft workflow {workflow.name!r} to {yaml_path}\n\n{yaml_text}\n"
-            "Next: review the YAML, then run it with verify (rpa_run verify=true — Subtask 16)."
-        )
+        tree = ast.parse(generated.source)
+        fn = _run_def(tree)
+        header = generated.source.splitlines()[fn.lineno - 1].rstrip(":") if fn is not None else "def run(...)"
+        lines = [
+            f"saved script {recorder.name!r} to {script}",
+            f"usage: {_usage(script, fn) if fn is not None else f'python {script}'}",
+            f"signature: {header}",
+        ]
+        envs = _secret_envs(tree)
+        if envs:
+            lines.append("needs env: " + ", ".join(envs))
+        lines.append("Run it with rpa_run(name, args); edit it only through rpa_patch.")
+        return "\n".join(lines)

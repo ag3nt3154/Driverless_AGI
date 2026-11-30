@@ -60,8 +60,7 @@ def parse_rpa_halt(tool_name: str, result: object) -> "HaltInfo | None":
     run_dir = Path(rest[sep_at + len(_EVIDENCE_SEP):])
 
     name = run_dir.parent.parent.name
-    screenshot = run_dir / "halt.png"
-    if not screenshot.exists():
-        screenshot = None
+    # halt.png: a YAML workflow run; screenshot.png: a script run (FR-0004).
+    screenshot = next((run_dir / f for f in ("halt.png", "screenshot.png") if (run_dir / f).exists()), None)
 
     return HaltInfo(name=name, step=step, reason=reason, run_dir=run_dir, screenshot=screenshot)

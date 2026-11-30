@@ -183,7 +183,6 @@ def _register_ui_tools(
     ):
         reg.register(tool_cls(session))
     from tools.rpa import (
-        RpaApproveTool,
         RpaPatchTool,
         RpaRecordTool,
         RpaRepairTool,
@@ -193,7 +192,6 @@ def _register_ui_tools(
     reg.register(RpaRecordTool(session))
     reg.register(RpaSaveTool(session))
     reg.register(RpaRunTool(session))
-    reg.register(RpaApproveTool(session))
     reg.register(RpaRepairTool(session))
     reg.register(RpaPatchTool(session))
 
@@ -383,7 +381,7 @@ KNOWN_TOOL_NAMES: tuple[str, ...] = (
     # _register_ui_tools (computer_use)
     "computer_use_list_windows", "computer_use_inspect_window",
     "computer_use_interact_with_window", "computer_use_wait_for_window_state",
-    "rpa_record", "rpa_save", "rpa_run", "rpa_approve", "rpa_repair", "rpa_patch",
+    "rpa_record", "rpa_save", "rpa_run", "rpa_repair", "rpa_patch",
     # _register_session_tools
     "set_active_plan", "check_active_plan", "update_task_status", "ask_user",
     "switch_model",  # worker or advanced tier configured

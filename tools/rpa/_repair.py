@@ -16,7 +16,7 @@ from rpa.repair import preview_patch, write_patch
 from rpa.resolver import generate_locators
 from rpa.safety import is_allow_answer
 from rpa.store import WorkflowStore
-from tools.rpa._run import RpaRunTool, _can_ask, _store_for
+from tools.rpa._run import _can_ask, _store_for, run_legacy_workflow
 from tools.ui._session import UiSession
 from tools.ui._tools import _element_index
 
@@ -262,7 +262,7 @@ class RpaPatchTool(BaseTool):
         except RpaError as exc:
             return _error(exc)
 
-        lines = [f"patched {name!r}:", preview.diff_text, RpaRunTool(session).run(
-            name=name, from_step=from_step, verify=True,
+        lines = [f"patched {name!r}:", preview.diff_text, run_legacy_workflow(
+            session, name, from_step=from_step, verify=True,
         )]
         return "\n".join(lines)
