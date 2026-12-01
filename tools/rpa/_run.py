@@ -7,8 +7,6 @@ frontend and failed asks always deny, without asking. A physical Esc (`EscWatche
 dagi's own interrupt sets `cancel_event`, which terminates the subprocess (cancelled, not
 a failure). The script's final JSON line carries its status, reason, evidence folder and
 the windows it opened; those windows become dagi's (listed and closable afterwards).
-
-`run_legacy_workflow` keeps the old YAML replay for `rpa_patch` until FR-0005 replaces it.
 """
 from __future__ import annotations
 
@@ -32,8 +30,6 @@ from rpa.model import Root
 from rpa.safety import is_allow_answer
 from rpa.scriptgen.check import check_script
 from rpa.scriptgen.generate import ScriptGenError, helper_block_text
-from rpa.store import WorkflowStore
-from rpa.workflow import Step
 from tools.ui._session import UiSession
 
 _RPA_SUBPATH = Path(".dagi") / "rpa"
@@ -51,10 +47,6 @@ def _project_root(session: UiSession) -> Path:
         from agent import DAGI_ROOT
         project_path = DAGI_ROOT
     return Path(project_path) / _RPA_SUBPATH
-
-
-def _store_for(session: UiSession) -> WorkflowStore:
-    return WorkflowStore(_project_root(session))
 
 
 def _error(exc: RpaError) -> str:
@@ -81,15 +73,6 @@ def _ask_allow(session: UiSession, question: str) -> bool:
     except Exception:
         return False
     return is_allow_answer(answer, "Allow once")
-
-
-def _confirm_for(session: UiSession):
-    """`confirm` for the legacy `run_workflow` (rpa_patch's re-run until FR-0005)."""
-
-    def confirm(step: Step, question: str) -> bool:
-        return _ask_allow(session, question)
-
-    return confirm
 
 
 # -- the script and its check ---------------------------------------------------------------
@@ -390,53 +373,3 @@ class RpaRunTool(BaseTool):
             _record_last_run(directory, status, reason, run_dir)
         return "\n".join(lines)
 
-
-def run_legacy_workflow(session: UiSession, name: str, *, params: "dict | None" = None,
-                        from_step: "str | None" = None, verify: bool = False) -> str:
-    """The pre-FR-0004 YAML replay, used only by rpa_patch's re-run until FR-0005."""
-    from rpa.interpreter import run_workflow
-
-    session.cancel_event.clear()
-    store = _store_for(session)
-    if name not in store.list():
-        return f"Error (RpaError): unknown workflow {name!r}"
-
-    lines: list[str] = []
-    drivers = {"window": session.uia(), "browser": session.browser()}
-    with contextlib.suppress(RpaError):
-        session.note_existing_windows()
-    try:
-        watcher = EscWatcher(session.cancel_event.set) if session.watch_escape else contextlib.nullcontext()
-        with watcher:
-            result = run_workflow(
-                store, name, drivers=drivers, params=params or {}, confirm=_confirm_for(session),
-                start_at=from_step, verify=verify, lock=session.lock, agent=session.agent_name,
-                cancelled=session.cancel_event.is_set,
-            )
-    except RpaError as exc:
-        return _error(exc)
-
-    for root in result.launched:
-        session.adopt(root)
-        driver = drivers["window" if root.kind == "window" else "browser"]
-        lines.append(f"opened: {session.remember(driver, root)} | {root.app} | {root.title}")
-
-    lines.append(f"status: {result.status}")
-    lines.append(f"steps: {len(result.steps)}")
-    for log in result.steps:
-        rung = f" (rung {log.rung_index})" if log.rung_index else ""
-        lines.append(f"  {log.step_id}: {log.status}{rung}")
-
-    if result.status == "cancelled":
-        lines.append(
-            f"Stopped: the Admiral pressed Esc during step `{result.halted_step}`. This was a "
-            "deliberate stop, not a failure — do not offer a repair or re-run unless asked."
-        )
-    elif result.status == "halted":
-        lines.append(
-            f"Step `{result.halted_step}` halted: {result.reason}. Evidence: {result.run_dir}. "
-            "Offer the Admiral a repair (rpa_repair) — do not start it unasked."
-        )
-    elif verify and result.status == "ok":
-        lines.append("Verified.")
-    return "\n".join(lines)

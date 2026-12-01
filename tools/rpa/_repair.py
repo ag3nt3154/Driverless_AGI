@@ -1,28 +1,33 @@
-"""tools/rpa/_repair.py — rpa_repair / rpa_patch: fix a halted workflow with a
-small, reviewed YAML patch (Subtask 17). The model never invents a locator or
-edits workflow.yaml directly: a new target is only `{root, obs, index}` — an
-element already shown by computer_use_inspect_window — and this tool resolves it (session
-lookup + observation + rebind, exactly like computer_use_interact_with_window) and calls
-`generate_locators` itself.
+"""tools/rpa/_repair.py — rpa_repair / rpa_patch: fix a halted (or refactor a saved) `script.py`
+with a unified diff the Admiral approves in chat (FR-0005).
+
+The model never adds a locator it did not observe: a diff may only use locators already in
+`provenance.json`, or ones it names as `new_locators: [{root, obs, index}]` — elements shown by
+computer_use_inspect_window this session — which this tool resolves live (session lookup +
+observation + rebind, exactly like computer_use_interact_with_window) and expands with
+`generate_locators`. `rpa.scriptgen.patch` applies and checks the diff; nothing is written
+without an explicit allow, and nothing re-runs automatically.
 """
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 
 from agent.base_tool import BaseTool
 from rpa import RpaError
 from rpa.observe import rebind
-from rpa.repair import preview_patch, write_patch
 from rpa.resolver import generate_locators
 from rpa.safety import is_allow_answer
-from rpa.store import WorkflowStore
-from tools.rpa._run import _can_ask, _store_for, run_legacy_workflow
+from rpa.scriptgen.patch import preview_patch, write_patch
+from tools.rpa._run import _NAME_RE, _can_ask, _project_root
 from tools.ui._session import UiSession
 from tools.ui._tools import _element_index
 
 __all__ = ["RpaRepairTool", "RpaPatchTool"]
 
 _TARGET_DESC_KEYS = {"root", "obs", "index"}
+_CONTEXT_LINES = 8
 
 
 def _error(exc: RpaError) -> str:
@@ -38,10 +43,19 @@ def _fence_diff(diff_text: str) -> str:
     return f"{ticks}diff\n{diff_text.rstrip(chr(10))}\n{ticks}"
 
 
+def _script_dir(session: UiSession, name) -> Path:
+    if not isinstance(name, str) or not _NAME_RE.match(name):
+        raise RpaError(f"invalid script name {name!r}")
+    directory = _project_root(session) / name
+    if not (directory / "script.py").is_file():
+        raise RpaError(f"unknown script {name!r}")
+    return directory
+
+
 def _locators_from(session: UiSession, desc, field: str) -> list:
     """`{root, obs, index}` -> the element's generated locators, resolved live. Any
-    other form (locators/css/automation_id/name/coords/...) is refused: a locator
-    must come from a computer_use_inspect_window observation, never a literal the model invented."""
+    other form is refused: a locator must come from a computer_use_inspect_window
+    observation, never a literal the model invented."""
     if not isinstance(desc, dict):
         raise RpaError(f"rpa_patch: {field} must be a mapping with root/obs/index")
     extra = set(desc) - _TARGET_DESC_KEYS
@@ -71,63 +85,42 @@ def _locators_from(session: UiSession, desc, field: str) -> list:
     return locators
 
 
-def _resolve_step_fields(session: UiSession, fields: dict) -> dict:
-    """Turn every locator-bearing field into generated locators. `target` keeps the
-    whole ladder; `if_present` and `expect.present`/`expect.gone` hold one locator,
-    so they get the best rung."""
-    if "root" in fields:
-        # A root is a title/url pattern outside the locator ladder: a patch could widen
-        # it to match any window. Changing the window or page means re-recording.
-        raise RpaError("rpa_patch: a patch cannot change a step's root; re-record to change the window or page")
-    fields = dict(fields)
-    if fields.get("target") is not None:
-        fields["target"] = {"locators": _locators_from(session, fields["target"], "target")}
-    if fields.get("if_present") is not None:
-        fields["if_present"] = _locators_from(session, fields["if_present"], "if_present")[0]
-    expect = fields.get("expect")
-    if isinstance(expect, dict):
-        expect = dict(expect)
-        for key in ("present", "gone"):
-            if expect.get(key) is not None:
-                expect[key] = _locators_from(session, expect[key], f"expect.{key}")[0]
-        fields["expect"] = expect
-    return fields
+def _latest_halt(directory: Path) -> "tuple[Path, dict] | None":
+    """The newest `runs/<ts>/halt.json` (run folders are named by time), parsed."""
+    runs = directory / "runs"
+    if not runs.is_dir():
+        return None
+    for run_dir in sorted((p for p in runs.iterdir() if p.is_dir()), key=lambda p: p.name, reverse=True):
+        path = run_dir / "halt.json"
+        if path.is_file():
+            try:
+                return run_dir, json.loads(path.read_text(encoding="utf-8"))
+            except ValueError:
+                return run_dir, {}
+    return None
 
 
-def _resolve_ops(session: UiSession, raw_ops) -> list[dict]:
-    """Resolve every `target` descriptor in `raw_ops` before they reach `rpa.repair`."""
-    if not isinstance(raw_ops, list):
-        raise RpaError("rpa_patch: ops must be a list")
-    resolved: list[dict] = []
-    for op in raw_ops:
-        if not isinstance(op, dict):
-            raise RpaError("rpa_patch: each op must be a mapping")
-        kind = op.get("op")
-        if kind in ("replace_step", "insert_step_after"):
-            fields = op.get("step")
-            if not isinstance(fields, dict):
-                raise RpaError(f"rpa_patch: {kind}.step must be a mapping")
-            resolved.append({**op, "step": _resolve_step_fields(session, fields)})
-        elif kind == "delete_step":
-            resolved.append(op)
-        else:
-            raise RpaError(f"rpa_patch: unknown op {kind!r}")
-    return resolved
+def _numbered(source: str, line: "int | None") -> str:
+    lines = source.splitlines()
+    if not isinstance(line, int) or not 1 <= line <= len(lines):
+        return ""
+    lo, hi = max(1, line - _CONTEXT_LINES), min(len(lines), line + _CONTEXT_LINES)
+    width = len(str(hi))
+    return "\n".join(f"{'>' if n == line else ' '}{n:>{width}}| {lines[n - 1]}" for n in range(lo, hi + 1))
 
 
 class RpaRepairTool(BaseTool):
     name = "rpa_repair"
     description = (
-        "Show the evidence for a halted workflow's latest run: the halted step's "
-        "YAML, the halt reason, its recorded `before` state, and the outline/"
-        "screenshot evidence paths. Explore read-only first with computer_use_list_windows/"
-        "computer_use_inspect_window, then fix it with rpa_patch — never edit workflow.yaml with "
-        "file tools, and never approve the result yourself."
+        "Show the latest halt of a script: the halted call's line, helper, locators and reason, the "
+        "evidence files, and the script lines around it. Explore read-only first with "
+        "computer_use_list_windows/computer_use_inspect_window, then fix it with rpa_patch — never "
+        "edit script.py with file tools, and never approve the result yourself."
     )
     _parameters = {
         "type": "object",
         "properties": {
-            "name": {"type": "string", "description": "Workflow name."},
+            "name": {"type": "string", "description": "Script name."},
         },
         "required": ["name"],
     }
@@ -136,133 +129,126 @@ class RpaRepairTool(BaseTool):
         self.session = session
 
     def run(self, name: str) -> str:
-        session = self.session
-        store = _store_for(session)
-        if name not in store.list():
-            return f"Error (RpaError): unknown workflow {name!r}"
-
-        from rpa.repair import repair_context
-
         try:
-            ctx = repair_context(store, name)
+            directory = _script_dir(self.session, name)
         except RpaError as exc:
             return _error(exc)
+        found = _latest_halt(directory)
+        if found is None:
+            return f"Error (RpaError): no halt recorded for {name!r}; nothing to repair"
+        run_dir, halt = found
 
+        line = halt.get("line")
         lines = [
-            f"workflow: {ctx['name']}",
-            f"halted step: {ctx['halted_step']}",
-            f"reason: {ctx['reason']}",
-            f"run dir: {ctx['run_dir']}",
+            f"script: {directory / 'script.py'}",
+            f"halted: {halt.get('kind') or 'Halt'} in ctx.{halt.get('helper') or '?'}(...) at line {line}",
+            f"reason: {halt.get('reason')}",
+            f"locators: {json.dumps(halt.get('locators'), ensure_ascii=False)}",
         ]
-        if ctx["before"] is not None:
-            lines.append(f"before (recorded): {ctx['before']}")
-        if ctx["outline_path"]:
-            lines.append(f"outline: {ctx['outline_path']}")
-        if ctx["screenshot_path"]:
-            lines.append(f"screenshot: {ctx['screenshot_path']}")
-        lines.append("")
-        lines.append("halted step YAML:")
-        lines.append(ctx["step_yaml"])
-        lines.append(
-            "Explore read-only first with computer_use_list_windows/computer_use_inspect_window "
-            "to find the fix. Then call "
-            "rpa_patch with ops (replace_step/insert_step_after/delete_step). Every locator "
-            "(target, if_present, expect.present, expect.gone) must come from a computer_use_inspect_window "
-            'observation — {"root": <root id>, "obs": "obs_N", "index": <int>} — never a literal '
-            "locator. A patch cannot change a step's root. Never edit workflow.yaml with file "
-            "tools, and never approve the patched result yourself."
-        )
+        if halt.get("root"):
+            lines.append(f"root: {json.dumps(halt['root'], ensure_ascii=False)}")
+        lines.append(f"run dir: {run_dir}")
+        for evidence in ("halt.json", "screenshot.png", "outline.txt"):
+            if (run_dir / evidence).is_file():
+                lines.append(f"{evidence.split('.')[0]}: {run_dir / evidence}")
+        excerpt = _numbered((directory / "script.py").read_text(encoding="utf-8"), line)
+        if excerpt:
+            lines += ["", "script lines around the halt:", excerpt]
+        lines += ["", (
+            "Explore read-only first with computer_use_list_windows/computer_use_inspect_window to "
+            "find the fix. Then call rpa_patch with a unified diff of script.py. A new locator must "
+            'come from an observation: pass {"root": <root id>, "obs": "obs_N", "index": <int>} in '
+            "new_locators and write the locators it resolves to (rpa_patch reports them if the diff "
+            "does not match). Never edit script.py with file tools, never edit the dagi helper block, "
+            "and never approve the patch yourself."
+        )]
         return "\n".join(lines)
 
 
 class RpaPatchTool(BaseTool):
     name = "rpa_patch"
     description = (
-        "Patch a workflow's steps (replace_step/insert_step_after/delete_step) after "
-        "rpa_repair. Every locator (target, if_present, expect.present, expect.gone) is "
-        "given as `{\"root\": <root id>, \"obs\": \"obs_N\", \"index\": <int>}` from a "
-        "computer_use_inspect_window observation — a literal locator is rejected; a step's root cannot "
-        "change. Shows the unified diff and asks the Admiral to approve before writing "
-        "anything; a changed confirm step needs a second, explicit confirmation. "
-        "On approval, writes the patch and re-runs the workflow with verify=true."
+        "Change a saved script with a unified diff of its script.py (repair after a halt, or a "
+        "refactor: arguments, loops, `if ctx.exists(...)`, helper functions). The diff may only use "
+        "locators already in provenance.json or observed now: list each new element as "
+        "`{\"root\": <root id>, \"obs\": \"obs_N\", \"index\": <int>}` in `new_locators` (from "
+        "computer_use_inspect_window) and write the locators those resolve to. Refused with the "
+        "list of problems on: an unobserved locator, an edit inside the helper block, a disallowed "
+        "import or call. Otherwise shows the diff and asks the Admiral before writing; it never "
+        "re-runs the script — offer rpa_run afterwards."
     )
     _parameters = {
         "type": "object",
         "properties": {
-            "name": {"type": "string", "description": "Workflow name."},
-            "ops": {
+            "name": {"type": "string", "description": "Script name."},
+            "diff": {"type": "string", "description": "Unified diff of script.py (--- / +++ / @@ hunks)."},
+            "new_locators": {
                 "type": "array",
-                "description": (
-                    "{\"op\":\"replace_step\",\"step_id\":id,\"step\":{...fields}}, "
-                    "{\"op\":\"insert_step_after\",\"after\":id,\"step\":{...full step}}, "
-                    "{\"op\":\"delete_step\",\"step_id\":id}."
-                ),
+                "description": "Elements observed this session whose locators the diff uses: {root, obs, index}.",
                 "items": {"type": "object"},
             },
-            "from_step": {
-                "type": "string",
-                "description": "Resume the re-run from this step id (passed to rpa_run) after approval.",
-            },
         },
-        "required": ["name", "ops"],
+        "required": ["name", "diff"],
     }
 
     def __init__(self, session: UiSession) -> None:
         self.session = session
 
-    def run(self, name: str, ops: list, from_step: "str | None" = None) -> str:
+    def run(self, name: str, diff: str, new_locators: "list | None" = None) -> str:
         session = self.session
-        store = _store_for(session)
-        if name not in store.list():
-            return f"Error (RpaError): unknown workflow {name!r}"
-
+        try:
+            directory = _script_dir(session, name)
+        except RpaError as exc:
+            return _error(exc)
         if not _can_ask(session):
             return "Error (RpaError): a patch requires asking the Admiral; refused (autonomous or no frontend)"
 
+        source = (directory / "script.py").read_bytes().decode("utf-8")
         try:
-            resolved_ops = _resolve_ops(session, ops)
-            preview = preview_patch(store, name, resolved_ops)
+            provenance = json.loads((directory / "provenance.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            provenance = {"locators": []}
+        try:
+            if new_locators is not None and not isinstance(new_locators, list):
+                raise RpaError("rpa_patch: new_locators must be a list of {root, obs, index}")
+            observed: list = []
+            for i, desc in enumerate(new_locators or []):
+                observed += _locators_from(session, desc, f"new_locators[{i}]")
+            preview = preview_patch(source, provenance, diff if isinstance(diff, str) else "",
+                                    extra_locators=observed)
         except RpaError as exc:
             return _error(exc)
 
-        if not preview.diff_text:
-            return f"no change: these ops leave {name!r} as it is; nothing to approve"
+        if preview.problems:
+            lines = [f"Error (RpaError): patch refused; {name!r} is unchanged:"]
+            lines += [f"- {p.kind}" + (f" (line {p.line})" if p.line else "") + f": {p.message}"
+                      for p in preview.problems]
+            if observed:
+                lines.append("new_locators resolved to: "
+                             + ", ".join(json.dumps(loc, ensure_ascii=False) for loc in observed))
+            return "\n".join(lines)
+        if preview.unchanged:
+            return f"no change: this diff leaves {name!r} as it is; nothing to approve"
 
-        question = f"Patch workflow {name!r}?\n\n{_fence_diff(preview.diff_text)}"
+        question = f"Patch script {name!r}?"
+        if preview.sensitive_removed:
+            question += ("\n\nThis patch REMOVES a confirm gate — these actions will no longer ask "
+                         "before they run:\n" + "\n".join(f"- {m}" for m in preview.sensitive_removed))
+        question += f"\n\n{_fence_diff(preview.diff_text)}"
         options = [
-            {"label": "Approve and re-run", "description": "Write this patch and re-run the workflow."},
-            {"label": "Reject", "description": "Do not patch."},
+            {"label": "Apply patch", "description": "Write this change to script.py."},
+            {"label": "Reject", "description": "Do not change the script."},
         ]
         try:
             answer = session.callbacks.on_ask_user(question, options, None)
         except Exception:
             return "not patched"
-        if not is_allow_answer(answer, "Approve and re-run"):
+        if not is_allow_answer(answer, "Apply patch"):
             return "not patched"
 
-        if preview.changed_confirm_steps:
-            steps_text = ", ".join(preview.changed_confirm_steps)
-            question2 = (
-                f"This patch changes confirm step(s) {steps_text} in {name!r}; they will need "
-                "re-confirmation on their next run. Continue?"
-            )
-            options2 = [
-                {"label": "Confirm change", "description": "Clear their approval and write the patch."},
-                {"label": "Cancel", "description": "Do not patch."},
-            ]
-            try:
-                answer2 = session.callbacks.on_ask_user(question2, options2, None)
-            except Exception:
-                return "not patched"
-            if not is_allow_answer(answer2, "Confirm change"):
-                return "not patched"
-
         try:
-            write_patch(store, name, preview)
-        except RpaError as exc:
-            return _error(exc)
-
-        lines = [f"patched {name!r}:", preview.diff_text, run_legacy_workflow(
-            session, name, from_step=from_step, verify=True,
-        )]
-        return "\n".join(lines)
+            write_patch(directory, preview)
+        except (RpaError, OSError) as exc:
+            return f"Error ({type(exc).__name__}): {exc}"
+        return (f"patched {name!r}:\n{preview.diff_text}\n"
+                "Not re-run. Offer the Admiral to run it with rpa_run — do not run it unasked.")

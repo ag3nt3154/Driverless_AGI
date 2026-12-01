@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -15,9 +16,7 @@ import pytest
 
 from rpa.drivers.fake import FakeDriver
 from rpa.model import Root
-from rpa.store import WorkflowStore
-from rpa.workflow import parse_workflow
-from tools.rpa import RPA_TOOL_NAMES, RpaRecordTool, RpaRunTool, RpaSaveTool
+from tools.rpa import RPA_TOOL_NAMES, RpaPatchTool, RpaRecordTool, RpaRepairTool, RpaRunTool, RpaSaveTool
 from tools.ui import (
     ComputerUseInspectWindowTool,
     ComputerUseInteractWithWindowTool,
@@ -487,304 +486,208 @@ def test_rpa_approve_is_gone():
     assert not hasattr(tools.rpa, "RpaApproveTool")
 
 
-# -- rpa_repair / rpa_patch (Subtask 17) -------------------------------------
+# -- rpa_repair / rpa_patch (FR-0005: unified diff to script.py, approved in chat) -------------
 
 
-def _patch_wf(name: str = "demo") -> dict:
-    return {
-        "name": name,
-        "steps": [
-            {
-                "id": "click_ok",
-                "act": "click",
-                "root": {"window": {"title_re": "MyApp"}},
-                "target": {"locators": [{"uia": {"automation_id": "btnOK"}}]},
-            },
-            {
-                "id": "send_it",
-                "act": "click",
-                "confirm": "once",
-                "root": {"window": {"title_re": "MyApp"}},
-                "target": {"locators": [{"uia": {"automation_id": "btnSend"}}]},
-            },
-        ],
-    }
+def _saved_script(tmp_path):
+    """Record: launch r1, click OK, click Send (sensitive); save. -> (session, script dir, source)."""
+    session, _driver = _make_session(tmp_path)
+    RpaRecordTool(session).run(name="demo", goal="ok then send")
+    ComputerUseListWindowsTool(session).run(launch="r1")
+    for target in (0, 1):
+        obs = _observe(session, "w:r1")
+        out = ComputerUseInteractWithWindowTool(session).run(root="w:r1", target=target, action="click", obs=obs)
+        assert out.startswith("ok"), out
+    assert RpaSaveTool(session).run().startswith("saved script")
+    session.callbacks.calls.clear()
+    directory = _rpa_dir(tmp_path)
+    return session, directory, (directory / "script.py").read_text(encoding="utf-8")
 
 
-def _save_patch_wf(tmp_path) -> WorkflowStore:
-    store = WorkflowStore(tmp_path / ".dagi" / "rpa")
-    store.save(parse_workflow(_patch_wf()), status="draft")
-    return store
+def _udiff(old: str, new: str) -> str:
+    import difflib
+    return "".join(difflib.unified_diff(old.splitlines(keepends=True), new.splitlines(keepends=True),
+                                        "a/script.py", "b/script.py"))
 
 
-def _record_halt(store, name, step_id, reason="no locator matched"):
-    import json as _json
-    run_dir = store.dir(name) / "runs" / "20261012T000000Z"
+_OK = '{"uia": {"automation_id": "btnOK"}}'
+_CANCEL = '{"uia": {"automation_id": "btnCancel"}}'
+
+
+def _record_script_halt(directory, line, reason="no locator matched a single element"):
+    run_dir = directory / "runs" / "20261201-090000-000"
     run_dir.mkdir(parents=True, exist_ok=True)
-    (run_dir / "run.json").write_text(
-        _json.dumps({"name": name, "status": "halted", "halted_step": step_id, "reason": reason}),
-        encoding="utf-8",
-    )
-    store.record_run(name, "halted", reason=reason, run_dir=run_dir, verify=False)
+    (run_dir / "halt.json").write_text(json.dumps({
+        "kind": "NotFound", "reason": reason, "helper": "click", "line": line,
+        "locators": [{"uia": {"automation_id": "btnOK"}}], "root": {"kind": "window", "title": "MyApp"},
+    }), encoding="utf-8")
+    (run_dir / "screenshot.png").write_bytes(b"\x89PNG")
+    return run_dir
 
 
-def _ask_router(answers):
-    def on_ask_user(question, options, timeout):
-        for keyword, answer in answers:
-            if keyword in question:
-                return answer
-        return "Deny"
-    return on_ask_user
+def test_rpa_repair_without_a_halt_is_an_error(tmp_path):
+    session, _directory, _source = _saved_script(tmp_path)
+    assert RpaRepairTool(session).run(name="demo").startswith("Error")
+    assert RpaRepairTool(session).run(name="nope").startswith("Error")
 
 
-def test_rpa_repair_errors_for_a_non_halted_workflow(tmp_path):
-    session, _driver = _make_session(tmp_path)
-    _save_patch_wf(tmp_path)
-    from tools.rpa import RpaRepairTool
+def test_rpa_repair_shows_the_halted_call_evidence_and_script_lines(tmp_path):
+    session, directory, source = _saved_script(tmp_path)
+    line = next(i for i, text in enumerate(source.splitlines(), start=1) if _OK in text)
+    run_dir = _record_script_halt(directory, line)
 
     out = RpaRepairTool(session).run(name="demo")
-    assert out.startswith("Error")
+
+    assert f"at line {line}" in out and "ctx.click" in out
+    assert "no locator matched a single element" in out
+    assert str(run_dir / "screenshot.png") in out and str(run_dir / "halt.json") in out
+    assert re.search(rf"^>\s*{line}\| ", out, re.MULTILINE)  # the halted line is marked
+    assert _OK in out  # the excerpt shows the halted call's locators
+    assert "rpa_patch" in out and "new_locators" in out
 
 
-def test_rpa_repair_shows_halted_step_and_instructions(tmp_path):
-    session, _driver = _make_session(tmp_path)
-    store = _save_patch_wf(tmp_path)
-    _record_halt(store, "demo", "click_ok")
-    from tools.rpa import RpaRepairTool
-
+def test_rpa_repair_picks_the_newest_halt(tmp_path):
+    session, directory, _source = _saved_script(tmp_path)
+    old = directory / "runs" / "20261130-000000-000"
+    old.mkdir(parents=True)
+    (old / "halt.json").write_text(json.dumps({"reason": "old halt", "line": 1}), encoding="utf-8")
+    _record_script_halt(directory, 2, reason="new halt")
     out = RpaRepairTool(session).run(name="demo")
-    assert "halted step: click_ok" in out
-    assert "no locator matched" in out
-    assert "computer_use_inspect_window" in out
-    assert "never approve" in out
+    assert "new halt" in out and "old halt" not in out
 
 
-def test_rpa_patch_rejects_literal_locator_without_asking(tmp_path):
-    session, _driver = _make_session(tmp_path)
-    _save_patch_wf(tmp_path)
-    ask_spy = session.callbacks  # _AskSpy records every call
-    from tools.rpa import RpaPatchTool
+def test_a_diff_with_an_unobserved_locator_is_refused_without_asking(tmp_path):
+    session, directory, source = _saved_script(tmp_path)
+    before = (directory / "script.py").read_bytes()
+    diff = _udiff(source, source.replace(_OK, '{"uia": {"automation_id": "invented"}}', 1))
 
-    ops = [{
-        "op": "replace_step", "step_id": "click_ok",
-        "step": {"target": {"locators": [{"uia": {"automation_id": "btnCancel"}}]}},
-    }]
-    out = RpaPatchTool(session).run(name="demo", ops=ops)
+    out = RpaPatchTool(session).run(name="demo", diff=diff)
 
-    assert out.startswith("Error")
-    assert ask_spy.calls == []
-
-
-def test_rpa_patch_question_fences_the_diff(tmp_path):
-    session, _driver = _make_session(tmp_path)
-    store = _save_patch_wf(tmp_path)
-    ComputerUseListWindowsTool(session).run(launch="r1")
-    obs = _observe(session, "w:r1")
-    seen = []
-
-    def deny_after_seeing(question, options, timeout):
-        seen.append(question)
-        return "Reject"
-
-    session.callbacks.on_ask_user = deny_after_seeing
-    from tools.rpa import RpaPatchTool
-    ops = [{
-        "op": "replace_step", "step_id": "click_ok",
-        "step": {"target": {"root": "w:r1", "obs": obs, "index": 4}},
-    }]
-    out = RpaPatchTool(session).run(name="demo", ops=ops)
-
-    assert out == "not patched"
-    assert "```diff\n" in seen[0]
-    assert seen[0].rstrip().endswith("```")
-
-
-def test_rpa_patch_reject_leaves_yaml_byte_identical(tmp_path):
-    session, _driver = _make_session(tmp_path)
-    store = _save_patch_wf(tmp_path)
-    ComputerUseListWindowsTool(session).run(launch="r1")
-    obs = _observe(session, "w:r1")
-    before_yaml = (store.dir("demo") / "workflow.yaml").read_text(encoding="utf-8")
-
-    session.callbacks.on_ask_user = lambda q, o, t: "Reject"
-    from tools.rpa import RpaPatchTool
-    ops = [{
-        "op": "replace_step", "step_id": "click_ok",
-        "step": {"target": {"root": "w:r1", "obs": obs, "index": 4}},
-    }]
-    out = RpaPatchTool(session).run(name="demo", ops=ops)
-
-    after_yaml = (store.dir("demo") / "workflow.yaml").read_text(encoding="utf-8")
-    assert out == "not patched"
-    assert before_yaml == after_yaml
-
-
-def test_rpa_patch_autonomous_refuses_without_asking(tmp_path):
-    session, _driver = _make_session(tmp_path)
-    session.config.autonomous = True
-    store = _save_patch_wf(tmp_path)
-    before_yaml = (store.dir("demo") / "workflow.yaml").read_text(encoding="utf-8")
-    from tools.rpa import RpaPatchTool
-
-    out = RpaPatchTool(session).run(name="demo", ops=[{"op": "delete_step", "step_id": "send_it"}])
-
-    assert out.startswith("Error")
-    after_yaml = (store.dir("demo") / "workflow.yaml").read_text(encoding="utf-8")
-    assert before_yaml == after_yaml
-
-
-def test_rpa_patch_no_frontend_refuses_without_asking(tmp_path):
-    driver = FakeDriver({"r1": _ROOT}, {"r1": copy.deepcopy(_TREE)})
-    session = UiSession(_Cfg(tmp_path), None, uia_driver=driver)
-    store = _save_patch_wf(tmp_path)
-    before_yaml = (store.dir("demo") / "workflow.yaml").read_text(encoding="utf-8")
-    from tools.rpa import RpaPatchTool
-
-    out = RpaPatchTool(session).run(name="demo", ops=[{"op": "delete_step", "step_id": "send_it"}])
-
-    assert out.startswith("Error")
-    after_yaml = (store.dir("demo") / "workflow.yaml").read_text(encoding="utf-8")
-    assert before_yaml == after_yaml
-
-
-def test_rpa_patch_approve_writes_patched_yaml_from_observation_and_reruns(tmp_path):
-    session, _driver = _make_session(tmp_path)
-    store = _save_patch_wf(tmp_path)
-    ComputerUseListWindowsTool(session).run(launch="r1")
-    obs = _observe(session, "w:r1")
-
-    session.callbacks.on_ask_user = _ask_router([
-        ("Patch workflow", "Approve and re-run"),
-        ("Confirm click", "Allow once"),
-    ])
-    from tools.rpa import RpaPatchTool
-    ops = [{
-        "op": "replace_step", "step_id": "click_ok",
-        "step": {"target": {"root": "w:r1", "obs": obs, "index": 4}},
-    }]
-    out = RpaPatchTool(session).run(name="demo", ops=ops)
-
-    workflow = store.load("demo")
-    assert workflow.steps[0].target["locators"][0] == {"uia": {"automation_id": "btnCancel"}}
-    assert out.startswith("patched 'demo':")
-    assert "status: ok" in out
-    assert "Verified" in out
-
-
-def test_rpa_patch_changed_confirm_step_needs_second_confirm_cancel_writes_nothing(tmp_path):
-    session, _driver = _make_session(tmp_path)
-    store = _save_patch_wf(tmp_path)
-    ComputerUseListWindowsTool(session).run(launch="r1")
-    obs = _observe(session, "w:r1")
-    store.mark_verified("demo")
-    store.approve("demo")
-    assert "send_it" in store.state("demo")["approved_hash_by_step"]
-
-    session.callbacks.on_ask_user = _ask_router([
-        ("changes confirm step", "Cancel"),
-        ("Patch workflow", "Approve and re-run"),
-    ])
-    from tools.rpa import RpaPatchTool
-    ops = [{
-        "op": "replace_step", "step_id": "send_it",
-        "step": {"target": {"root": "w:r1", "obs": obs, "index": 4}},
-    }]
-    before_yaml = (store.dir("demo") / "workflow.yaml").read_text(encoding="utf-8")
-    out = RpaPatchTool(session).run(name="demo", ops=ops)
-
-    after_yaml = (store.dir("demo") / "workflow.yaml").read_text(encoding="utf-8")
-    assert out == "not patched"
-    assert before_yaml == after_yaml
-    assert "send_it" in store.state("demo")["approved_hash_by_step"]
-
-
-def test_rpa_patch_changed_confirm_step_approved_clears_hash_and_reruns(tmp_path):
-    session, _driver = _make_session(tmp_path)
-    store = _save_patch_wf(tmp_path)
-    ComputerUseListWindowsTool(session).run(launch="r1")
-    obs = _observe(session, "w:r1")
-    store.mark_verified("demo")
-    store.approve("demo")
-
-    session.callbacks.on_ask_user = _ask_router([
-        ("changes confirm step", "Confirm change"),
-        ("Patch workflow", "Approve and re-run"),
-        ("Confirm click", "Allow once"),
-    ])
-    from tools.rpa import RpaPatchTool
-    ops = [{
-        "op": "replace_step", "step_id": "send_it",
-        "step": {"target": {"root": "w:r1", "obs": obs, "index": 4}},
-    }]
-    out = RpaPatchTool(session).run(name="demo", ops=ops)
-
-    workflow = store.load("demo")
-    assert workflow.steps[1].target["locators"][0] == {"uia": {"automation_id": "btnCancel"}}
-    assert "send_it" not in store.state("demo")["approved_hash_by_step"]
-    assert "status: ok" in out
-
-
-@pytest.mark.parametrize("fields", [
-    {"expect": {"present": {"uia": {"automation_id": "btnDelete"}}}},
-    {"expect": {"gone": {"uia": {"automation_id": "btnDelete"}}, "timeout": 5}},
-    {"if_present": {"uia": {"automation_id": "btnDelete"}}},
-])
-def test_rpa_patch_rejects_literal_locators_in_expect_and_if_present(tmp_path, fields):
-    session, _driver = _make_session(tmp_path)
-    _save_patch_wf(tmp_path)
-    from tools.rpa import RpaPatchTool
-
-    ops = [{"op": "replace_step", "step_id": "click_ok", "step": fields}]
-    out = RpaPatchTool(session).run(name="demo", ops=ops)
-
-    assert out.startswith("Error"), out
+    assert out.startswith("Error") and "locator_not_in_provenance" in out and "unchanged" in out
     assert session.callbacks.calls == []
+    assert (directory / "script.py").read_bytes() == before
 
 
-def test_rpa_patch_resolves_expect_and_if_present_from_an_observation(tmp_path):
-    session, _driver = _make_session(tmp_path)
-    store = _save_patch_wf(tmp_path)
-    ComputerUseListWindowsTool(session).run(launch="r1")
+def test_a_diff_using_an_observed_locator_is_asked_and_written_on_allow(tmp_path):
+    session, directory, source = _saved_script(tmp_path)
     obs = _observe(session, "w:r1")
-    seen = []
+    session.callbacks.on_ask_user = lambda q, o, t: (session.callbacks.calls.append((q, o, t)), "Apply patch")[1]
+    new = source.replace(_OK, _CANCEL, 1)
 
-    def deny_after_seeing(question, options, timeout):
-        seen.append(question)
-        return "Reject"
+    out = RpaPatchTool(session).run(name="demo", diff=_udiff(source, new),
+                                    new_locators=[{"root": "w:r1", "obs": obs, "index": 4}])
 
-    session.callbacks.on_ask_user = deny_after_seeing
-    from tools.rpa import RpaPatchTool
-    descriptor = {"root": "w:r1", "obs": obs, "index": 4}
-    ops = [{"op": "replace_step", "step_id": "click_ok", "step": {
-        "expect": {"present": descriptor, "timeout": 5}, "if_present": descriptor,
-    }}]
-    out = RpaPatchTool(session).run(name="demo", ops=ops)
-
-    assert out == "not patched"
-    assert "btnCancel" in seen[0]  # the diff shows the generated locator
-    assert "timeout: 5" in seen[0]
+    [(question, options, _timeout)] = session.callbacks.calls
+    assert "```diff" in question and f"+        {_CANCEL}" in question
+    assert [o["label"] for o in options] == ["Apply patch", "Reject"]
+    assert out.startswith("patched 'demo'") and "Not re-run" in out
+    assert (directory / "script.py").read_text(encoding="utf-8") == new
+    provenance = json.loads((directory / "provenance.json").read_text(encoding="utf-8"))
+    assert {"uia": {"automation_id": "btnCancel"}} in provenance["locators"]
 
 
-def test_rpa_patch_refuses_root_changes(tmp_path):
-    session, _driver = _make_session(tmp_path)
-    _save_patch_wf(tmp_path)
-    from tools.rpa import RpaPatchTool
-
-    ops = [{"op": "replace_step", "step_id": "click_ok",
-            "step": {"root": {"window": {"title_re": ".*"}}}}]
-    out = RpaPatchTool(session).run(name="demo", ops=ops)
-
-    assert out.startswith("Error") and "root" in out
+def test_new_locators_must_be_observation_references(tmp_path):
+    session, directory, source = _saved_script(tmp_path)
+    before = (directory / "script.py").read_bytes()
+    out = RpaPatchTool(session).run(name="demo", diff=_udiff(source, source.replace(_OK, _CANCEL, 1)),
+                                    new_locators=[{"uia": {"automation_id": "btnCancel"}}])
+    assert out.startswith("Error") and "observation" in out
     assert session.callbacks.calls == []
+    assert (directory / "script.py").read_bytes() == before
 
 
-def test_rpa_patch_with_no_change_does_not_ask(tmp_path):
-    session, _driver = _make_session(tmp_path)
-    _save_patch_wf(tmp_path)
-    from tools.rpa import RpaPatchTool
+@pytest.mark.parametrize("answer", ["Reject", "Deny"])
+def test_a_denied_patch_leaves_the_file_byte_identical(tmp_path, answer):
+    session, directory, source = _saved_script(tmp_path)
+    before = (directory / "script.py").read_bytes()
+    before_prov = (directory / "provenance.json").read_bytes()
+    obs = _observe(session, "w:r1")
+    session.callbacks.on_ask_user = lambda q, o, t: answer
+    out = RpaPatchTool(session).run(name="demo", diff=_udiff(source, source.replace(_OK, _CANCEL, 1)),
+                                    new_locators=[{"root": "w:r1", "obs": obs, "index": 4}])
+    assert out == "not patched"
+    assert (directory / "script.py").read_bytes() == before
+    assert (directory / "provenance.json").read_bytes() == before_prov
 
-    ops = [{"op": "replace_step", "step_id": "click_ok", "step": {"act": "click"}}]
-    out = RpaPatchTool(session).run(name="demo", ops=ops)
 
-    assert "no change" in out
+def test_an_empty_diff_does_not_ask(tmp_path):
+    session, directory, source = _saved_script(tmp_path)
+    before = (directory / "script.py").read_bytes()
+    for diff in ("", _udiff(source, source)):
+        out = RpaPatchTool(session).run(name="demo", diff=diff)
+        assert out.startswith("no change")
+    assert session.callbacks.calls == []
+    assert (directory / "script.py").read_bytes() == before
+
+
+def test_a_diff_touching_the_helper_block_is_refused(tmp_path):
+    session, directory, source = _saved_script(tmp_path)
+    before = (directory / "script.py").read_bytes()
+    out = RpaPatchTool(session).run(name="demo", diff=_udiff(source, source.replace(
+        "def find_unique(", "def find_unique_(", 1)))
+    assert out.startswith("Error") and "helper_block_changed" in out
+    assert session.callbacks.calls == []
+    assert (directory / "script.py").read_bytes() == before
+
+
+def test_a_file_changed_between_preview_and_write_is_refused(tmp_path):
+    session, directory, source = _saved_script(tmp_path)
+    script = directory / "script.py"
+    obs = _observe(session, "w:r1")
+
+    def edit_meanwhile(question, options, timeout):
+        script.write_text(source + "\n# edited while the Admiral was reading\n", encoding="utf-8")
+        return "Apply patch"
+
+    session.callbacks.on_ask_user = edit_meanwhile
+    out = RpaPatchTool(session).run(name="demo", diff=_udiff(source, source.replace(_OK, _CANCEL, 1)),
+                                    new_locators=[{"root": "w:r1", "obs": obs, "index": 4}])
+    assert out.startswith("Error") and "changed since" in out
+    assert script.read_text(encoding="utf-8").endswith("# edited while the Admiral was reading\n")
+    assert _CANCEL not in json.loads((directory / "provenance.json").read_text(encoding="utf-8")).__repr__()
+
+
+def test_the_question_names_a_removed_sensitive_true(tmp_path):
+    session, directory, source = _saved_script(tmp_path)
+    run_at = source.index("def run(")
+    assert ", sensitive=True)" in source[run_at:]
+    new = source[:run_at] + source[run_at:].replace(", sensitive=True)", ")", 1)
+    session.callbacks.on_ask_user = lambda q, o, t: (session.callbacks.calls.append((q, o, t)), "Reject")[1]
+
+    RpaPatchTool(session).run(name="demo", diff=_udiff(source, new))
+
+    [(question, _options, _timeout)] = session.callbacks.calls
+    assert "REMOVES a confirm gate" in question and "sensitive=True was removed from ctx.click" in question
+
+
+def test_a_plain_refactor_is_asked_without_a_sensitive_warning(tmp_path):
+    session, directory, source = _saved_script(tmp_path)
+    new = source.replace('    """ok then send"""\n', '    """ok then send (refactored)"""\n', 1)
+    assert new != source
+    session.callbacks.on_ask_user = lambda q, o, t: (session.callbacks.calls.append((q, o, t)), "Apply patch")[1]
+    out = RpaPatchTool(session).run(name="demo", diff=_udiff(source, new))
+    [(question, _options, _timeout)] = session.callbacks.calls
+    assert "REMOVES" not in question
+    assert out.startswith("patched")
+
+
+@pytest.mark.parametrize("how", ["autonomous", "no_frontend"])
+def test_rpa_patch_refuses_without_asking_when_nobody_can_answer(tmp_path, how):
+    session, directory, source = _saved_script(tmp_path)
+    spy = session.callbacks
+    if how == "autonomous":
+        session.config.autonomous = True
+    else:
+        session.callbacks = None
+    before = (directory / "script.py").read_bytes()
+    out = RpaPatchTool(session).run(name="demo", diff=_udiff(source, source.replace(_OK, _CANCEL, 1)))
+    assert out.startswith("Error") and "refused" in out
+    assert spy.calls == []
+    assert (directory / "script.py").read_bytes() == before
+
+
+def test_a_diff_that_does_not_apply_is_an_error(tmp_path):
+    session, directory, _source = _saved_script(tmp_path)
+    out = RpaPatchTool(session).run(name="demo", diff="@@ -1,1 +1,1 @@\n-no such line\n+x\n")
+    assert out.startswith("Error (PatchError)") and "does not match" in out
     assert session.callbacks.calls == []
