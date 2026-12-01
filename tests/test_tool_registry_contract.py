@@ -166,7 +166,7 @@ def test_computer_use_inserts_ui_tools_after_file_tools(tmp_path):
     ui_tools = [
         "computer_use_list_windows", "computer_use_inspect_window",
         "computer_use_interact_with_window", "computer_use_wait_for_window_state",
-        "rpa_record", "rpa_save", "rpa_run", "rpa_approve", "rpa_repair", "rpa_patch",
+        "rpa_record", "rpa_save", "rpa_run", "rpa_repair", "rpa_patch",
     ]
     assert on == _FILE_TOOLS + ui_tools + off[len(_FILE_TOOLS):]
 
@@ -178,10 +178,10 @@ def test_computer_use_with_code_mode_puts_ui_tools_after_code(tmp_path):
     names = _names(config, tmp_path, **kwargs)
 
     assert names[: len(_FILE_TOOLS) + 1] == _FILE_TOOLS + ["code"]
-    assert names[len(_FILE_TOOLS) + 1 : len(_FILE_TOOLS) + 11] == [
+    assert names[len(_FILE_TOOLS) + 1 : len(_FILE_TOOLS) + 10] == [
         "computer_use_list_windows", "computer_use_inspect_window",
         "computer_use_interact_with_window", "computer_use_wait_for_window_state",
-        "rpa_record", "rpa_save", "rpa_run", "rpa_approve", "rpa_repair", "rpa_patch",
+        "rpa_record", "rpa_save", "rpa_run", "rpa_repair", "rpa_patch",
     ]
 
 
@@ -205,7 +205,7 @@ def test_computer_use_tools_pass_a_tools_allowlist(tmp_path):
     ui_and_rpa = {
         "computer_use_list_windows", "computer_use_inspect_window",
         "computer_use_interact_with_window", "computer_use_wait_for_window_state",
-        "rpa_record", "rpa_save", "rpa_run", "rpa_approve", "rpa_repair", "rpa_patch",
+        "rpa_record", "rpa_save", "rpa_run", "rpa_repair", "rpa_patch",
     }
     assert ui_and_rpa <= set(on)
     assert not ui_and_rpa & set(off)

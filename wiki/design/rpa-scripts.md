@@ -75,6 +75,12 @@ if __name__ == "__main__":
 | Stop | Ctrl+C and the uiautomation mouse-corner failsafe → exit 4. From dagi, the existing `EscWatcher` around `rpa_run` terminates the subprocess (cancelled, not a failure). |
 | Halt evidence | On halt: `runs/<ts>/halt.json` (call line number, helper, locators, reason), `screenshot.png` of the root, `outline.txt` (secure values `[secure]`). `--runs-dir` overrides the folder (default: `runs/` next to the script). |
 
+**Opened windows (FR-0004):** in `--confirm dagi` mode the script's last stdout line is
+`{"dagi_rpa": "result", "status", "reason", "run_dir", "opened": [{kind, id, title}]}`; `rpa_run`
+reads `opened` from that line (not from `halt.json`, which exists only on a halt) and adopts each
+window as dagi's, so `computer_use_list_windows` lists it and the agent can close it. Tabs from
+the script's own browser are reported but cannot be adopted (another browser process).
+
 Exit codes (kept from `python -m rpa run`): 0 ok, 1 degraded (a lower rung matched), 2 halted,
 3 usage/config error, 4 cancelled, 5 denied (a confirm was refused).
 

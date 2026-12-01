@@ -55,6 +55,17 @@ def test_parses_halt_with_a_screenshot(tmp_path):
     assert info.screenshot == run_dir / "halt.png"
 
 
+def test_parses_a_script_halt_with_screenshot_png_and_trailing_halt_json(tmp_path):
+    run_dir = tmp_path / "demo" / "runs" / "20261130-101500-000"
+    run_dir.mkdir(parents=True)
+    (run_dir / "screenshot.png").write_bytes(b"\x89PNG")
+    result = ("status: halted\n" + _halt_line("line 42 (click)", "no locator matched", run_dir)
+              + '\nhalt.json:\n{"helper": "click", "line": 42}')
+    info = parse_rpa_halt("rpa_run", result)
+    assert info == HaltInfo(name="demo", step="line 42 (click)", reason="no locator matched",
+                            run_dir=run_dir, screenshot=run_dir / "screenshot.png")
+
+
 def test_reason_containing_evidence_like_text_splits_on_the_last_separator(tmp_path):
     run_dir = tmp_path / "demo" / "runs" / "20261012T000000Z"
     reason = 'Element not found. Evidence: "nope" was checked first'
