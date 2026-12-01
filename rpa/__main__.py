@@ -47,6 +47,12 @@ def _build_parser() -> argparse.ArgumentParser:
     show_p = sub.add_parser("show", help="Show a workflow's YAML and state.")
     show_p.add_argument("name")
 
+    migrate_p = sub.add_parser("migrate", help="Convert workflow.yaml to script.py (keeps workflow.yaml.bak).")
+    migrate_p.add_argument("name", nargs="?", default=None)
+    migrate_p.add_argument("--all", action="store_true", help="Migrate every workflow in the project.")
+    migrate_p.add_argument("--force", action="store_true", help="Replace an existing script.py.")
+    migrate_p.add_argument("--project", default=argparse.SUPPRESS, help="Project root (default: cwd).")
+
     return parser
 
 
@@ -198,6 +204,29 @@ def _show_cmd(args, store: WorkflowStore) -> int:
     return 0
 
 
+def _migrate_cmd(args, rpa_root: Path) -> int:
+    """One line per workflow. 0 = every workflow migrated or already had a script; 1 = some
+    workflow was refused (the line says why); 3 = usage (no target, or an unknown name)."""
+    from rpa.scriptgen.migrate import migrate_project
+
+    if bool(args.name) == bool(args.all):
+        print("rpa: migrate needs a workflow name or --all (not both)", file=sys.stderr)
+        return 3
+    if args.name is not None:
+        directory = rpa_root / args.name
+        if not ((directory / "workflow.yaml").is_file() or (directory / "workflow.yaml.bak").is_file()):
+            print(f"rpa: unknown workflow {args.name!r}", file=sys.stderr)
+            return 3
+    results = migrate_project(rpa_root, [args.name] if args.name else None, force=args.force)
+    if not results:
+        print("(no workflows)")
+    refused = False
+    for migrated, line in results:
+        print(line)
+        refused = refused or (not migrated and "script.py already exists" not in line)
+    return 1 if refused else 0
+
+
 def main(
     argv: "list[str] | None" = None,
     *,
@@ -217,6 +246,8 @@ def main(
         return 3
 
     project = Path(args.project) if args.project else Path.cwd()
+    if args.command == "migrate":
+        return _migrate_cmd(args, project / _RPA_SUBPATH)
     if store is None:
         store = WorkflowStore(project / _RPA_SUBPATH)
 
