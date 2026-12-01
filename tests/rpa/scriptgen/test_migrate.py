@@ -12,7 +12,7 @@ import re
 import shutil
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -319,6 +319,18 @@ def test_without_on_fail_continue_a_missing_element_halts(tmp_path):
     assert script_log == yaml_log == []
 
 
+@pytest.mark.parametrize(("value", "status", "exit_code"), [("5", "ok", 0), ("15", "halted", 2)])
+def test_value_equals_requires_an_exact_match_on_the_steps_element(tmp_path, value, status, exit_code):
+    data = {"name": "exact", "steps": [
+        _step(expect={"value_equals": {"value": "5"}, "timeout": 0}),
+    ]}
+    tree = [{**_BTN, "value": value}, {"role": "Edit", "name": "Other", "value": "5"}]
+    result, yaml_log, code, script_log = _both(tmp_path, data, tree)
+    assert result.status == status
+    assert code == exit_code
+    assert script_log == yaml_log
+
+
 def test_retry_acts_once_the_element_appears(tmp_path, monkeypatch):
     data = {"name": "rt", "steps": [_step(retry=1)]}
 
@@ -418,6 +430,31 @@ def test_cli_all_reports_each_workflow(tmp_path, capsys):
     assert lines[0].startswith("skipped bad:") and "locator" in lines[0]
     assert lines[1].startswith("migrated sales_export")
     assert (bad / "workflow.yaml").is_file() and not (bad / "script.py").exists()
+
+
+@pytest.mark.parametrize(("step", "field"), [
+    (_step(expect={"window": 5}), "expect.window"),
+    (_step(expect={"window": {"title_re": 5}}), "expect.window"),
+    (_step(expect={"present": None}), "expect.present"),
+    (_step(expect={"present": {"uia": {"name": date(2026, 12, 1)}}}), "expect.present"),
+    (_step(expect={"gone": []}), "expect.gone"),
+    (_step(root={"window": {"title_re": 5}}), "root.window.title_re"),
+    (_step(expect={"window": "Export", "timeout": float("inf")}), "expect.timeout"),
+    (_step(expect={"window": "Export", "timeout": float("nan")}), "expect.timeout"),
+])
+def test_cli_all_skips_malformed_workflows_and_continues(tmp_path, capsys, step, field):
+    data = {"name": "bad", "steps": [step]}
+    project = _project_with(tmp_path, "bad", yaml.safe_dump(data))
+    _project_with(tmp_path, "sales_export", FIXTURE.read_text(encoding="utf-8"))
+    directory = project / ".dagi" / "rpa" / "bad"
+
+    with pytest.raises(MigrateError, match=re.escape(field)):
+        migrate_workflow(parse_workflow(data))
+    assert rpa_main(["migrate", "--all", "--project", str(project)]) == 1
+    skipped, migrated = capsys.readouterr().out.splitlines()
+    assert skipped.startswith("skipped bad:") and field in skipped
+    assert migrated.startswith("migrated sales_export")
+    assert sorted(path.name for path in directory.iterdir()) == ["workflow.yaml"]
 
 
 def test_cli_unknown_name_and_missing_target_are_usage_errors(tmp_path, capsys):

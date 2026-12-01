@@ -1,6 +1,6 @@
 # AGENTS.md
 
-> Last updated: 2026-10-21 (review refreshed; unchanged application sources and open findings rechecked) | [README](README.md) | [TODO](TODO.md) | [Task specs & plans](wiki/tasks/)
+> Last updated: 2026-12-01 (verified local conda environment path) | [README](README.md) | [TODO](TODO.md) | [Task specs & plans](wiki/tasks/)
 
 ## Overview
 
@@ -43,12 +43,12 @@ and report results over the board; typed subagents stay the headless/isolated pa
 ## Commands & Environment
 
 - Conda env: `dagi` (Python 3.14; created from `environment.yml`, plus `requirements-*.txt`
-  groups). Already set up on this machine at `C:\Users\alexr\anaconda3\envs\dagi`. Use it for all
+  groups). Already set up on this machine at `C:\Users\alexr\miniconda3\envs\dagi`. Use it for all
   scripts and installs (`DEFAULT_PYTHON_ENV`); never create another env or install into `base`.
 - Install missing groups from the repo root: `python -m pip install -r requirements-core.txt`; add
   `-r requirements-gui.txt`, `-r requirements-tui.txt` or `-r requirements-tools.txt` as needed.
 - Tests (default Verify for feature requests): `python -u -m pytest -q -p no:pytest-qt` with the
-  `dagi` env's interpreter (here `C:\Users\alexr\anaconda3\envs\dagi\python.exe`). GUI suite
+  `dagi` env's interpreter (here `C:\Users\alexr\miniconda3\envs\dagi\python.exe`). GUI suite
   (`pyside_gui/tests`) only when a request touches the GUI and names it in its Verify.
   `conda run` fully buffers stdout when not on a TTY (looks like a hang) — call the env's
   interpreter directly with `-u`. pytest-qt must be disabled as `-p no:pytest-qt` (not `no:qt`).

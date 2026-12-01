@@ -7,7 +7,7 @@ the recorder's generator uses (`generate.py`): see wiki/design/rpa-scripts.md ("
 Mapping, per step (in this order, innermost first):
 
 - `act` -> `ctx.<act>(root, [locators], value, sensitive=True?, allow_coords=True?)`;
-  `confirm:` or `sensitive: true` -> `sensitive=True`; `expect` -> one `ctx.wait_*` after it.
+  `confirm:` or `sensitive: true` -> `sensitive=True`; `expect` -> one wait after it.
 - `retry: N` -> a `for attempt in range(N + 1)` loop around act + expect that catches `Halt`
   and sleeps 1 s between attempts, as the interpreter does (it re-acts when the expect times
   out, which a helper kwarg cannot do). `on_fail: continue` -> `try: ... except (Halt, Denied):
@@ -29,6 +29,7 @@ from __future__ import annotations
 
 import json
 import keyword
+import math
 import os
 import pathlib
 import re
@@ -62,10 +63,32 @@ _RETRY_BACKOFF = 1.0
 #: Names the migrated `run()` body uses itself; a param or secret may not take them.
 _BODY_NAMES = frozenset({"item", "attempt", "today", "run_dir", "datetime", "deadline", "secrets"})
 _UTC_NOW = "datetime.datetime.now(datetime.timezone.utc)"
+_WAIT_VALUE_EQUALS = """\
+def _wait_value_equals(ctx, root, locators, wanted, timeout, allow_coords):
+    ctx._mark("wait_value_equals", root, locators)
+
+    def matches():
+        try:
+            element, _ = ctx._find(root, locators, allow_coords)
+        except (Ambiguous, NotFound):
+            return False
+        return element["value"] == wanted
+
+    ctx._poll(matches, timeout, "expect.value_equals")
+
+
+"""
 
 
 class MigrateError(ScriptGenError):
     """The workflow has a feature with no faithful script equivalent (the message names it)."""
+
+
+def _template_in_data(value: Any, where: str) -> bool:
+    try:
+        return "{{" in json.dumps(value)
+    except (TypeError, ValueError) as exc:
+        raise MigrateError(f"{where}: {exc}") from exc
 
 
 def _usable_name(name: Any, what: str) -> str:
@@ -84,6 +107,7 @@ class _Migrator:
         self.uses_today = False
         self.uses_run_dir = False
         self.uses_datetime = False
+        self.uses_value_equals = False
         self.launch_vars: dict[str, tuple[str, str]] = {}  # step id -> (var, kind)
         self.root_vars: dict[tuple, str] = {}
         self.params: dict[str, str] = {}  # name -> type name
@@ -121,7 +145,7 @@ class _Migrator:
     def text(self, text: Any, *, in_default: bool = False, loop: bool = False) -> str:
         """A Python expression for `text` as the interpreter renders it (a literal if no template)."""
         if not isinstance(text, str) or "{{" not in text:
-            if isinstance(text, (dict, list)) and "{{" in json.dumps(text):
+            if isinstance(text, (dict, list)) and _template_in_data(text, "structured value"):
                 raise MigrateError(f"a template inside a structured value {text!r}")
             return _lit(text)
         parts: list[tuple[str, bool]] = []
@@ -151,13 +175,18 @@ class _Migrator:
         return f"Secret({joined})" if secret_used else joined
 
     def locators_of(self, locs: Any, where: str) -> list:
-        locs = list(locs or [])
+        if locs is None:
+            return []
+        if not isinstance(locs, list):
+            raise MigrateError(f"{where}: locators must be a list")
         for loc in locs:
+            if not isinstance(loc, dict):
+                raise MigrateError(f"{where}: locator must be a mapping, got {loc!r}")
             try:
                 validate_locator(loc)
             except RpaError as exc:
                 raise MigrateError(f"{where}: {exc}") from exc
-            if "{{" in json.dumps(loc):
+            if _template_in_data(loc, where):
                 raise MigrateError(f"{where}: a templated locator {loc!r} cannot be checked against provenance")
         self.locators.extend(locs)
         return locs
@@ -178,7 +207,11 @@ class _Migrator:
             if launch_kind != kind:
                 raise MigrateError(f"step {step.id!r}: root.{kind}.launched_by {launched_by!r} launched a {launch_kind}")
             return [], var, kind
-        pattern = sub.get("title_re" if kind == "window" else "url_re") or ""
+        pattern_key = "title_re" if kind == "window" else "url_re"
+        pattern = sub.get(pattern_key)
+        if pattern is not None and not isinstance(pattern, str):
+            raise MigrateError(f"step {step.id!r}: root.{kind}.{pattern_key} must be text")
+        pattern = pattern or ""
         expr = self.text(pattern, loop=loop) if "{{" in pattern else _regex_lit(pattern)
         key = (kind, expr)
         prefix = "win" if kind == "window" else "tab"
@@ -190,7 +223,7 @@ class _Migrator:
 
     # -- expect ---------------------------------------------------------------------------
 
-    def expect(self, step: Step, root: str, loop: bool) -> list[str]:
+    def expect(self, step: Step, root: str, loop: bool, *, locators: str = "[]") -> list[str]:
         """At most one wait: the interpreter checks only the first key of `expect`."""
         expect = step.expect or {}
         keys = [k for k in expect if k != "timeout"]
@@ -200,14 +233,18 @@ class _Migrator:
         timeout = expect.get("timeout", _EXPECT_DEFAULT_TIMEOUT)
         if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
             raise MigrateError(f"step {step.id!r}: expect.timeout {timeout!r} is not a number")
+        if isinstance(timeout, float) and not math.isfinite(timeout):
+            raise MigrateError(f"step {step.id!r}: expect.timeout {timeout!r} must be finite")
         where = f"step {step.id!r}: expect.{key}"
         if key in ("present", "gone"):
             [loc] = self.locators_of([spec], where)
             return [f"ctx.wait_{key}({root}, {_lit([loc])}, timeout={timeout})"]
         if key == "window":
             pattern = spec.get("title_re") if isinstance(spec, dict) else spec
-            if not pattern:
+            if pattern is None or pattern == "":
                 return []  # the interpreter treats an empty pattern as met
+            if not isinstance(pattern, str):
+                raise MigrateError(f"{where}: title_re must be text, got {pattern!r}")
             self.kinds.add("window")
             expr = self.text(pattern, loop=loop) if "{{" in pattern else _regex_lit(pattern)
             return [f"ctx.wait_window(title_re={expr}, timeout={timeout})"]
@@ -215,7 +252,12 @@ class _Migrator:
             wanted = spec.get("contains" if key == "text" else "value") if isinstance(spec, dict) else spec
             if not isinstance(wanted, str):
                 raise MigrateError(f"{where}: {wanted!r} is not text")
-            return [f"ctx.wait_text({root}, {self.text(wanted, loop=loop)}, timeout={timeout})"]
+            wanted_expr = self.text(wanted, loop=loop)
+            if key == "value_equals":
+                self.uses_value_equals = True
+                return [f"_wait_value_equals(ctx, {root}, {locators}, {wanted_expr}, "
+                        f"timeout={timeout}, allow_coords={step.allow_coords})"]
+            return [f"ctx.wait_text({root}, {wanted_expr}, timeout={timeout})"]
         if key == "file_exists":
             path = spec.get("path") if isinstance(spec, dict) else spec
             if not isinstance(path, str):
@@ -243,6 +285,8 @@ class _Migrator:
         return [f"# {step.id}", *block]
 
     def for_each(self, step: Step) -> str:
+        if not isinstance(step.for_each, str):
+            raise MigrateError(f"step {step.id!r}: for_each must be text")
         match = _SINGLE_RE.match(step.for_each.strip())
         name = match.group(1) if match else None
         if name not in self.params or self.params[name] != "str":
@@ -251,6 +295,8 @@ class _Migrator:
 
     def launch(self, step: Step, loop: bool) -> list[str]:
         target = step.launch
+        if not isinstance(target, str):
+            raise MigrateError(f"step {step.id!r}: launch target must be text")
         literal = target.split("{{", 1)[0]
         if re.match(r"^https?://", literal):
             kind = "browser"
@@ -286,10 +332,11 @@ class _Migrator:
                 body = ["try:", *_indent(body), "except Halt:", "    pass  # on_fail: continue"]
             return find + body
 
-        args = [root, _locators_lit(locs, "    ")]
+        locators = _locators_lit(locs, "    ")
+        args = [root, locators]
         if step.act in _VALUE_ACTIONS:
             args.append(self.text(step.value, loop=loop))
-        body = [f"ctx.{step.act}({', '.join(args)}{kw})", *self.expect(step, root, loop)]
+        body = [f"ctx.{step.act}({', '.join(args)}{kw})", *self.expect(step, root, loop, locators=locators)]
         if step.retry > 0:
             attempts = step.retry + 1
             body = [
@@ -371,6 +418,8 @@ class _Migrator:
         if "browser" in self.kinds:
             backends.append('"browser": BrowserBackend()')
 
+        if wf.description is not None and not isinstance(wf.description, str):
+            raise MigrateError("workflow description must be text")
         description = (wf.description or "").strip()
         title = f"{wf.name} — {description}" if description else wf.name
         run_lines = [*prelude, *([""] if prelude and body else []), *body] or ["pass"]
@@ -382,6 +431,7 @@ class _Migrator:
             *(["import datetime"] if self.uses_datetime else []),
             "",
             "",
+            *(_WAIT_VALUE_EQUALS.splitlines() if self.uses_value_equals else []),
             f"def run({', '.join(sig)}) -> None:",
             "    " + _docstring(description or wf.name),
             *("    " + line if line else "" for line in run_lines),
