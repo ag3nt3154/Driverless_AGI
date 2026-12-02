@@ -50,11 +50,11 @@ from rpa.scriptgen.generate import (
     _reserved_names,
     helper_block_text,
 )
-from rpa.workflow import Step, Workflow, load_workflow
+from rpa.scriptgen._legacy_yaml import Step, Workflow, load_workflow
 
 __all__ = ["MigrateError", "migrate_workflow", "migrate_dir", "migrate_project"]
 
-_TEMPLATE_RE = re.compile(r"\{\{\s*(.+?)\s*\}\}")  # as rpa.workflow.render
+_TEMPLATE_RE = re.compile(r"\{\{\s*(.+?)\s*\}\}")  # legacy YAML interpolation
 _SINGLE_RE = re.compile(r"^\{\{\s*([A-Za-z0-9_]+)\s*\}\}$")  # as the interpreter's for_each
 _DATE_FILTER_RE = re.compile(r"^date\((.*)\)$")
 _VALUE_ACTIONS = {"set_value", "type", "key", "select", "scroll", "upload"}

@@ -1,5 +1,7 @@
 # RPA + Computer Use Implementation Plan
 
+Superseded for recording, replay, and repair by the [RPA scripts design](../../design/rpa-scripts.md).
+
 **Goal:** Let dagi use desktop apps and Firefox interactively, record a successful exploration as a declarative workflow, replay it without a model, and repair it with the Admiral's approval.
 
 **Architecture:** A new package `rpa/` holds the drivers (Windows UIA, Firefox via geckodriver, screen), one shared resolver, observations, the desktop lock, the workflow format, the compiler and the interpreter. `rpa/` never imports `agent/`, so `python -m rpa run` works with no agent. Thin dagi tools in `tools/ui/` and `tools/rpa/` expose it to the agent; the GUI adds a Workflows view on top.

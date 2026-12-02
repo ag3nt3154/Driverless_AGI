@@ -1,18 +1,8 @@
-"""rpa/workflow.py — D1 workflow format: dataclasses, validation, templating, hashing.
-
-A workflow is a YAML document with top-level keys `name`, `description`, `params`,
-`secrets` and `steps` (see the D1 decision in `research.md` and Subtask 12 of
-`plan.md`). Unknown keys anywhere raise `RpaError` naming the key path, e.g.
-`"steps[3].targt"`. `code:` steps (the v1 escape hatch) are rejected outright —
-see the "Open Issues" note in plan.md.
-"""
+"""Read and validate the legacy YAML format for script migration."""
 from __future__ import annotations
 
-import hashlib
-import json
 import re
 from dataclasses import dataclass, field
-from datetime import date, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -21,19 +11,6 @@ import yaml
 from rpa import RpaError
 from rpa.keys import parse_chord
 from rpa.model import ACTIONS, validate_locator
-
-__all__ = [
-    "Param",
-    "SecretRef",
-    "Step",
-    "Workflow",
-    "load_workflow",
-    "parse_workflow",
-    "dump_workflow",
-    "render",
-    "resolve_secrets",
-    "step_hash",
-]
 
 _TOP_KEYS = {"name", "description", "params", "secrets", "steps"}
 _PARAM_KEYS = {"default"}
@@ -243,111 +220,3 @@ def load_workflow(path: str | Path) -> Workflow:
     with open(path, "r", encoding="utf-8") as fh:
         data = yaml.safe_load(fh) or {}
     return parse_workflow(data)
-
-
-_STEP_ORDER = (
-    "act", "launch", "root", "target", "value", "expect", "confirm", "sensitive",
-    "allow_coords", "retry", "on_fail", "for_each", "if_present",
-)
-_STEP_DEFAULTS: dict[str, Any] = {
-    "act": None, "launch": None, "root": None, "target": None, "value": None,
-    "expect": None, "confirm": None, "sensitive": False, "allow_coords": False,
-    "retry": 0, "on_fail": "halt", "for_each": None, "if_present": None,
-}
-
-
-def _step_to_dict(step: Step, *, include_defaults: bool = False) -> dict:
-    out: dict[str, Any] = {"id": step.id}
-    for key in _STEP_ORDER:
-        value = getattr(step, key)
-        if not include_defaults and value == _STEP_DEFAULTS[key]:
-            continue
-        out[key] = value
-    return out
-
-
-def dump_workflow(workflow: Workflow) -> str:
-    """Render a `Workflow` back to YAML text with a stable key order."""
-    data: dict[str, Any] = {"name": workflow.name}
-    if workflow.description:
-        data["description"] = workflow.description
-    if workflow.params:
-        data["params"] = {n: {"default": p.default} for n, p in workflow.params.items()}
-    if workflow.secrets:
-        data["secrets"] = {n: {"env": s.env} for n, s in workflow.secrets.items()}
-    data["steps"] = [_step_to_dict(s) for s in workflow.steps]
-    return yaml.safe_dump(data, sort_keys=False, default_flow_style=False, allow_unicode=True)
-
-
-_TEMPLATE_RE = re.compile(r"\{\{\s*(.+?)\s*\}\}")
-_FILTER_CALL_RE = re.compile(r"^(\w+)\((.*)\)$")
-
-
-def _resolve_name(name: str, ctx: dict, now: date) -> Any:
-    if name == "today":
-        return now
-    if name == "yesterday":
-        return now - timedelta(days=1)
-    if "." in name:
-        base, _, rest = name.partition(".")
-        sub = ctx.get(base)
-        if not isinstance(sub, dict) or rest not in sub:
-            raise RpaError(f"render: unknown name {name!r}")
-        return sub[rest]
-    if name not in ctx:
-        raise RpaError(f"render: unknown name {name!r}")
-    return ctx[name]
-
-
-def _apply_filter(filter_expr: str, value: Any) -> Any:
-    match = _FILTER_CALL_RE.match(filter_expr.strip())
-    if not match or match.group(1) != "date":
-        raise RpaError(f"render: unknown filter {filter_expr!r}")
-    fmt = match.group(2).strip().strip("'\"")
-    return value.strftime(fmt)
-
-
-def render(text: str, ctx: dict, *, now: date | None = None) -> str:
-    """Minimal templater: `{{ name }}`, dotted names, `today`/`yesterday`, `| date(fmt)`."""
-    if "{{" not in text:
-        return text
-    effective_now = now if now is not None else date.today()
-
-    def _sub(match: re.Match) -> str:
-        parts = [p.strip() for p in match.group(1).split("|")]
-        value = _resolve_name(parts[0], ctx, effective_now)
-        for filter_expr in parts[1:]:
-            value = _apply_filter(filter_expr, value)
-        return str(value)
-
-    return _TEMPLATE_RE.sub(_sub, text)
-
-
-def resolve_secrets(workflow: Workflow, environ: dict[str, str]) -> dict[str, str]:
-    """Look up every declared secret's env var. Missing var → RpaError naming the var, never the value."""
-    out: dict[str, str] = {}
-    for name, ref in workflow.secrets.items():
-        if ref.env not in environ:
-            raise RpaError(f"secret {name!r}: environment variable {ref.env!r} is not set")
-        out[name] = environ[ref.env]
-    return out
-
-
-def workflow_hash(workflow: Workflow) -> str:
-    """sha256 hex of the whole workflow's content (independent of YAML layout)."""
-    data = {
-        "name": workflow.name,
-        "description": workflow.description,
-        "params": {k: v.default for k, v in sorted(workflow.params.items())},
-        "secrets": {k: v.env for k, v in sorted(workflow.secrets.items())},
-        "steps": [step_hash(s) for s in workflow.steps],
-    }
-    canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), default=str)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-
-
-def step_hash(step: Step) -> str:
-    """sha256 hex of the canonical JSON (sorted keys, compact) of the step's full field set."""
-    data = _step_to_dict(step, include_defaults=True)
-    canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), default=str)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
