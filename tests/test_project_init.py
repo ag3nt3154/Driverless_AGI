@@ -1,7 +1,6 @@
 """Initialization creates a slim briefing and the task-artifact folder, never overwriting."""
 import pytest
 
-from agent._loop_helpers import project_slug
 from agent.cli_utils import _cmd_init
 
 EXPECTED = {"AGENTS.md", "wiki/tasks/README.md"}
@@ -18,8 +17,6 @@ def test_init_creates_exactly_briefing_and_tasks_readme(tmp_path):
     agents = (tmp_path / "AGENTS.md").read_text(encoding="utf-8")
     for heading in ("## Overview", "## Rules", "## Commands & Environment", "## Memory"):
         assert heading in agents
-    assert "memory-query" in agents and "memory-add" in agents
-    assert f"projects\\{project_slug(tmp_path)}\\" in agents
     for name in ("skills", "workflow", "self-review", "logs"):
         assert (tmp_path / ".dagi" / name).is_dir()
 

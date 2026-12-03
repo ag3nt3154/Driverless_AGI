@@ -825,9 +825,7 @@ class AgentLoop:
     def _log_task(self, submission: UserSubmission) -> None:
         """Log the turn's opening user messages and name the session."""
         if not self._preserve_request_prefix:
-            wiki_ctx = _build_memory_context(
-                self._effective_memory_root, self.config.project_path
-            )
+            wiki_ctx = _build_memory_context(self.config.project_path)
             if wiki_ctx:
                 self._log_user_message("user", wiki_ctx, "wiki")
         content = self._submission_content(submission)

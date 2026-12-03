@@ -60,8 +60,8 @@ TODO.md` with the counts excluded per rule above, and stop. Do not create a plan
 TODO entry.
 
 Extract a **kebab-case slug** from the chosen item's title:
-- `Add path resolution warning to memory-add SKILL.md` → `memory-add-path-warning`
-- `Fix redundant skill-load instruction in memory-add Step 2` → `memory-add-redundant-skill-load`
+- `Add path resolution warning to wiki-add SKILL.md` → `wiki-add-path-warning`
+- `Fix redundant skill-load instruction in wiki-add Step 2` → `wiki-add-redundant-skill-load`
 - `Error Handling & Retries` → `error-handling-retries`
 
 ---
@@ -87,7 +87,7 @@ Before committing to an implementation approach, gather two types of context:
 
 **Internal — query DAGI's memory wiki:**
 ```
-skill("memory-query")
+skill("wiki-query")
 ```
 Query for concepts directly related to the TODO item. Example queries:
 - For a SKILL.md path bug: `"memory skill path resolution G drive"`
@@ -95,7 +95,7 @@ Query for concepts directly related to the TODO item. Example queries:
 - For an error handling item: `"API retry backoff error handling"`
 
 Record any relevant findings: existing decisions, known constraints, prior fixes.
-If memory-query returns nothing relevant, note that and continue.
+If wiki-query returns nothing relevant, note that and continue.
 
 **External — web research for prior art:**
 ```
@@ -165,9 +165,9 @@ supervision by `main.py`. Choose a task that exercises the specific code path th
 ideally one where the bug is reliably reproduced.
 
 **Good test task examples:**
-- For a memory-add path bug: `"Save a note about test.md to G:\\My Drive\\black_grimoire\\wiki\\projects\\driverless-agi"`
+- For a wiki-add path bug: `"Save a note about test.md to the project wiki notes"`
 - For a redundant skill-load bug: `"Add a new memory entry for the concept 'context window' to the wiki"`
-- For a path guard bug: `"List all wiki files in G:\\My Drive\\black_grimoire\\wiki"`
+- For a path guard bug: `"List all files in the project wiki"`
 
 ---
 
@@ -234,8 +234,8 @@ not the live files.
 Rule: for every file path in Section A, prepend `{DAGI_ROOT}/snapshots/{snapshot_id}/`.
 
 Examples:
-- Plan says edit `.dagi/skills/memory-add/SKILL.md`
-  → edit `snapshots/{snapshot_id}/.dagi/skills/memory-add/SKILL.md`
+- Plan says edit `.dagi/skills/wiki-add/SKILL.md`
+  → edit `snapshots/{snapshot_id}/.dagi/skills/wiki-add/SKILL.md`
 - Plan says edit `agent/loop.py`
   → edit `snapshots/{snapshot_id}/agent/loop.py`
 
@@ -348,7 +348,7 @@ Address each of these honestly:
    to a SKILL.md is better than a five-paragraph rewrite if the root cause is narrow.
 
 4. **Generalisability**: Would this fix help with related items in TODO.md (e.g., if fixing
-   memory-add, does the same fix apply to memory-query)?
+   wiki-add, does the same fix apply to wiki-query)?
 
 ---
 
@@ -409,7 +409,7 @@ Append one entry per workflow run. Read the relevant changed files from the snap
 
 **Why:** {one sentence — the root cause this addresses, from the original TODO observation}
 
-**Research summary:** {2–3 sentences synthesising what memory-query and web_research found
+**Research summary:** {2–3 sentences synthesising what wiki-query and web_research found
 that informed this approach. Cite any specific patterns or references used.}
 
 **Exact changes to apply:**

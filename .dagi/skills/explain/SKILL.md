@@ -115,7 +115,7 @@ no further questions, invoke the `q-me` skill to Socratically re-derive and conf
 Phase 4's follow-ups. Pass `q-me` the topic and the full branch list (each with the level it was
 explained from), so it tests the whole syllabus rather than just whichever branch is easiest to
 remember or starting cold. Let `q-me` run its normal course, including its own close (landing
-the answer and filing it to the wiki via `memory-add`) — don't duplicate that closing step here.
+the answer and filing it to the wiki via `wiki-add`) — don't duplicate that closing step here.
 
 ## Why this shape
 

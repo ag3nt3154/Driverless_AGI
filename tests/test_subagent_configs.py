@@ -18,7 +18,6 @@ SUBAGENTS_DIR = REPO_ROOT / ".dagi" / "subagents"
 PATH_LIKE_PARAM_NAMES = {"handoff_file", "handoff_path", "output_file", "output_path"}
 TYPED_SUBAGENT_NAMES = {
     "explore_files",
-    "memory-refresh",
     "read-large-file",
     "review",
     "web_research",

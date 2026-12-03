@@ -11,7 +11,7 @@ triggers: custom subagent, subagent workflow, orchestrate subagents, chain subag
 
 Main-agent use only. A subagent must not invoke this skill, call run_subagent, or spawn
 another agent. Return further work, and findings worth keeping for the main agent to file
-with memory-add, in its handoff instead.
+with wiki-add, in its handoff instead.
 Orchestration examples below apply only to the main agent.
 
 ## When to Use
