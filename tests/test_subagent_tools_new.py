@@ -44,9 +44,7 @@ def _make_runtime_args():
 
 def _run_with_minimal_arguments(tool, type_name: str) -> None:
     """Exercise each wrapper without invoking a real subagent."""
-    if type_name == "memory-refresh":
-        tool.run()
-    elif type_name == "worker":
+    if type_name == "worker":
         tool.run(subtask_name="Implement it")
     elif type_name == "read-large-file":
         tool.run(path="README.md")
@@ -72,7 +70,6 @@ class TestGenericSubagentTool:
         "read-large-file": "read_large_file",
         "explore_files": "explore_files",
         "web_research": "web_research",
-        "memory-refresh": "memory_refresh",
         "review": "review_work",
         "worker": "run_worker",
     }

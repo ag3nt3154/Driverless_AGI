@@ -2,7 +2,7 @@
 title: 'DAGI notes and terms (moved from AGENTS.md)'
 description: 'DAGI mechanisms and gotchas: large-file reader controller path, sentinel escaping, prompt-cache boundary, write_handoff termination, model catalog files, pre-request budget guard'
 tags: [read-large-text, delegate_selection, run_reader_job_mode, estimate_tool_output, prompt cache, write_handoff, model_config, cache_prompt, reserve_tokens, sentinel]
-updated: 2026-09-27
+updated: 2026-12-03
 ---
 # DAGI notes and terms
 
@@ -26,4 +26,5 @@ AGENTS.md; these are reference notes.
 - **Pre-request budget guard:** `AgentLoop` estimates request size before each API call; if
   over `context_window - reserve_tokens`, it compacts automatically.
 - **Retired (2026-09-27):** the wiki subagents (`[read,grep,find]` / `+[write,edit]`
-  allowlists) no longer exist — memory is inline via the memory-query / memory-add skills.
+  allowlists) no longer exist — the agent uses the wiki-query / wiki-add skills
+  (2026-12-03: project wiki only; inline or via a subagent, the agent's choice).

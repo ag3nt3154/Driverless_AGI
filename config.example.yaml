@@ -97,9 +97,9 @@ thinking: none    # Extended reasoning effort for models that support it (e.g. D
                   # Can be overridden per-model in the catalog below.
 
 # ── Memory ────────────────────────────────────────────────────────────────────
-# Central memory store (contains wiki/: projects/<p>/, knowledge/<topic>/).
-# Optional — defaults to G:\My Drive\black_grimoire. Searched and written by the
-# memory-query / memory-add skills (main agent, inline).
+# Central memory store (black_grimoire vault root).
+# Optional — defaults to G:\My Drive\black_grimoire.
+# Project knowledge lives in <project>/wiki/ (wiki-query / wiki-add skills).
 # memory_root: /absolute/path/to/black_grimoire
 
 # ── Affect ────────────────────────────────────────────────────────────────────

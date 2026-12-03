@@ -463,7 +463,7 @@ def test_disabling_first_entry_under_header_keeps_header(tmp_path):
 def test_list_items_lists_fixture_tools_in_order(tmp_path):
     doc = ConfigDocument.load(_copy_fixture(tmp_path))
     assert doc.list_items("tools") == [(n, True) for n in FIXTURE_TOOLS]
-    assert doc.list_items("disabled_tools") == [("memory_refresh", True)]
+    assert doc.list_items("disabled_tools") == [("read_large_file", True)]
 
 
 def test_disabled_entry_stays_listed_at_same_position(tmp_path):
@@ -479,14 +479,14 @@ def test_disabled_entry_stays_listed_at_same_position(tmp_path):
 def test_disabled_tools_toggles_the_same_way(tmp_path):
     original = _fixture_text()
     doc = ConfigDocument.load(_copy_fixture(tmp_path))
-    doc.set_item_enabled("disabled_tools", "memory_refresh", False)
+    doc.set_item_enabled("disabled_tools", "read_large_file", False)
     out = doc.text()
-    assert "  # - memory_refresh      # Built for the retired memory layout" in out
+    assert "  # - read_large_file     # Example: always off." in out
     assert not doc.get("disabled_tools")
-    assert doc.list_items("disabled_tools") == [("memory_refresh", False)]
-    doc.set_item_enabled("disabled_tools", "memory_refresh", True)
+    assert doc.list_items("disabled_tools") == [("read_large_file", False)]
+    doc.set_item_enabled("disabled_tools", "read_large_file", True)
     assert doc.text() == original
-    assert doc.get("disabled_tools") == ["memory_refresh"]
+    assert doc.get("disabled_tools") == ["read_large_file"]
 
 
 def test_enable_unknown_name_appends_at_end_of_block(tmp_path):
@@ -685,7 +685,7 @@ def test_tool_catalog_without_subagents_dir(tmp_path):
 def test_tool_catalog_reads_real_subagents():
     names = tool_catalog()
     for name in ("run_worker", "review_work", "web_research", "explore_files",
-                 "read_large_file", "memory_refresh"):
+                 "read_large_file"):
         assert name in names
 
 
@@ -835,7 +835,7 @@ def test_absent_tools_means_all(tmp_path):
 
 def test_scalar_tools_value_is_an_error(vdoc):
     vdoc.set("disabled_tools", None)
-    vdoc.replace_text(vdoc.text() + "disabled_tools: memory_refresh\n")
+    vdoc.replace_text(vdoc.text() + "disabled_tools: read_large_file\n")
     assert any("disabled_tools" in e for e in _check(vdoc).errors)
 
 

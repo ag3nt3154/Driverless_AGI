@@ -145,20 +145,20 @@ owning module (e.g. `agent._compaction.run_subagent`).
 
 ## Memory model (since 2026-09-27, branch `task/rewire-central-memory`)
 
-- Knowledge lives in the central store `G:\My Drive\black_grimoire\wiki`
-  (`projects/driverless-agi/`, `knowledge/<topic>/`). The repo's `wiki/` holds only
-  `tasks/` (specs and plans).
+- Project knowledge lives in the repo's `wiki/` (`decisions/`, `design/`, `notes/`, `todo/`,
+  `requests/`, `tasks/`). `memory_root` (the black_grimoire vault) is still resolved and
+  allowed for file tools, but the skills and the `[MEMORY]` pointer no longer use it.
 - `agent/_loop_config.py`: `DEFAULT_MEMORY_ROOT` + `resolve_memory_root(configured)` feed the
   loop, tool registry, subagent `root: memory_root` scoping and skill `{memory_root}` substitution.
-- `agent/_loop_helpers.py`: `_build_memory_context(memory_root, project_path)` injects a
-  per-turn `[MEMORY]` pointer (wiki path + `projects/<slug>/`); `project_slug()` kebab-cases
-  the repo folder name. Skipped when the request prefix must be preserved.
-- The main agent searches/writes inline via the `memory-query` / `memory-add` skills
-  (byte-identical copies of the Claude Code skills; parity test). The `memory-add`,
-  `memory-query`, `wiki-add`, `wiki-query` subagents and `tools/_wiki_tools.py` were deleted;
-  `memory_refresh` is disabled pending redesign.
-- `enter-workflow` has two required memory checkpoints: task start (memory-query) and task end
-  (memory-add). `/init` creates only a slim AGENTS.md and `wiki/tasks/README.md`.
+- `agent/_loop_helpers.py`: `_build_memory_context(project_path)` injects a per-turn
+  `[MEMORY]` pointer to `<project>/wiki/` when it exists. Skipped when the request prefix must
+  be preserved.
+- The agent reads/writes the wiki with the `wiki-query` / `wiki-add` skills (same text in
+  `.dagi/skills`, `~/.claude/skills`, `~/.codex/skills`; not tested for parity). Doing it inline
+  or via a subagent is the agent's choice. There are no memory subagents
+  ([decision](../decisions/wiki-skills-replace-memory-subagents.md)).
+- `enter-workflow` has two memory checkpoints: task start (wiki-query) and task end
+  (wiki-add). `/init` creates only a slim AGENTS.md and `wiki/tasks/README.md`.
 - Tests: an autouse conftest fixture patches `DEFAULT_MEMORY_ROOT` to a temp dir, because the
   real store exists on the dev machine.
 

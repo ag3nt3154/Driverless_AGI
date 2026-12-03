@@ -52,4 +52,4 @@ Calling `write_handoff` ends your turn — do not continue working after calling
 ## Delegation boundary
 
 Never spawn or invoke another subagent. If more research is needed, or you found something worth
-keeping, return it in a `Memory findings` section for the main agent to file with memory-add.
+keeping, return it in a `Memory findings` section for the main agent to file with wiki-add.

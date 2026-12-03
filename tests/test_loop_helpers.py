@@ -45,7 +45,7 @@ def test_extract_reasoning_from_model_extra():
 
 
 def test_build_memory_context_missing(tmp_path):
-    assert _build_memory_context(tmp_path, tmp_path) is None
+    assert _build_memory_context(tmp_path) is None
 
 
 def test_reexport_from_agent_loop():

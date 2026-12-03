@@ -89,7 +89,11 @@ def pytest_collection_modifyitems(config, items):
 def _isolate_memory_root(monkeypatch, tmp_path_factory):
     """Tests never see the real central memory store (it exists on the dev machine)."""
     import agent._loop_config as lc
+    import agent.loop
     monkeypatch.setattr(lc, "DEFAULT_MEMORY_ROOT", tmp_path_factory.mktemp("memroot"))
+    # Many loop tests use the repo itself as project_path; keep its wiki/ out of their requests.
+    # tests/test_memory_root.py and tests/test_loop_helpers.py import the real builder directly.
+    monkeypatch.setattr(agent.loop, "_build_memory_context", lambda project_path: None)
 
 
 @pytest.fixture(autouse=True)

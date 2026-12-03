@@ -41,14 +41,12 @@ To end a turn the agent calls either **`write_handoff`** (final response) or **`
 
 **Garbled loop recovery:** When a model produces consecutive empty-content responses (common with smaller models), the harness automatically strips the empty steps (keeping the turn and the user's task), compacts the full context, and retries in the same turn — rather than burning through all continuation attempts. The stripped steps are also removed from the session's `.events.jsonl` file (rewritten atomically), so replaying it matches the live session.
 
-**Memory:** knowledge lives in one central, grep-first memory wiki shared with Claude Code and
-Codex (`memory_root`, default `G:\My Drive\black_grimoire`; entries under `wiki/projects/<p>/`,
-`wiki/projects/<p>/todo/` and `wiki/knowledge/<topic>/`, each with one-line `title`,
-`description`, `tags`, `updated` frontmatter). Each turn gets a short `[MEMORY]` pointer naming the
-wiki and this project's folder. The main agent searches and files entries itself with the
-`memory-query` and `memory-add` skills — no subagents — and `enter-workflow` requires a memory
-search at task start and a memory write at task end. (`memory-refresh` is disabled pending a
-redesign for this layout.)
+**Memory:** project knowledge lives in the repo's own grep-first wiki, `<project>/wiki/`
+(`decisions/`, `design/`, `notes/`, `todo/`; each entry has one-line `title`, `description`,
+`tags`, `updated` frontmatter). Each turn gets a short `[MEMORY]` pointer naming that folder when it
+exists. The agent reads and writes it with the `wiki-query` and `wiki-add` skills — the same
+skills Claude Code and Codex use. The skills are guidance, not a fixed procedure: the agent may do
+it inline or hand a large batch to a subagent.
 
 ### Image Input (PySide GUI)
 
@@ -524,10 +522,9 @@ You only need to run `/init` once per project. It is safe to re-run — existing
 
 **3. Use the memory wiki**
 
-Project knowledge accumulates in the central memory wiki under `projects/<project-slug>/`
-(the slug is the kebab-cased folder name, shown in the per-turn `[MEMORY]` pointer). Ask dagi
-to "remember this" or let the workflow file decisions and fixes at task end (`memory-add`);
-it searches with `memory-query` at the start of each task and before debugging.
+Project knowledge accumulates in the repo's `wiki/` folder (shown in the per-turn `[MEMORY]`
+pointer). Ask dagi to "remember this" or let the workflow file decisions and fixes at task end
+(`wiki-add`); it searches with `wiki-query` at the start of each task and before debugging.
 
 ---
 
@@ -624,7 +621,7 @@ All slash commands work identically in the TUI and CLI.
 | `/init` | Scaffold `.dagi/`, a slim `AGENTS.md` and `wiki/tasks/` for the current project |
 | `/revise-history [n]` | Remove the last `n` steps (default 1) from the session log after a confirmation dialog, then rewrite the JSONL log and re-render the conversation |
 | `/show-pet` | Toggle desktop pet window visibility (PySide GUI only); right-click the pet for the notepad |
-| `/<skill-name>` | Invoke any loaded skill directly (e.g. `/memory-query`) |
+| `/<skill-name>` | Invoke any loaded skill directly (e.g. `/wiki-query`) |
 | `/<workflow-name>` | Run any loaded workflow (e.g. `/improve-yourself`) |
 
 ---
@@ -651,22 +648,21 @@ Useful for: course-correcting mid-task, adding constraints you forgot to mention
 Skills are structured guidance documents in `.dagi/skills/<name>/SKILL.md`. The agent discovers and invokes them via the `skill` tool. You can trigger them from the user side too:
 
 ```
-Invoke the memory-add skill.
+Invoke the wiki-add skill.
 ```
 
 Or as a slash command if the skill is loaded:
 
 ```
-/memory-query
+/wiki-query
 ```
 
 **Built-in skills:**
 
 | Skill | Purpose |
 |-------|---------|
-| `memory-add` | File an entry in the central memory wiki (folder choice, duplicate check, one-line frontmatter) — run inline by the main agent |
-| `memory-query` | Grep the central memory wiki (project folder, then knowledge, then all) and answer with citations — inline, read-only |
-| `memory-refresh` | Legacy lint for the retired wiki layout — tool disabled pending redesign |
+| `wiki-add` | File an entry in the project wiki (folder choice, duplicate check, one-line frontmatter) |
+| `wiki-query` | Grep the project wiki and answer with citations — read-only |
 | `create-skill` | Scaffold a new skill document |
 | `review-session` | Analyse sessions described in free text (folder, files, time window) into one running cross-session review report |
 | `grilling` | Adversarial interrogation of a plan or idea before implementation; returns control to caller when done |
@@ -1307,7 +1303,7 @@ Driverless_AGI/
 │   │   ├── plan/          #   plan-writing agent
 │   │   └── cli/           #   custom subagent with caller-supplied system prompt
 │   ├── handoffs/          # Generated handoffs: main_<thread-hash12>.md and <type>_<uuid8>.md
-│   ├── skills/            # Structured guidance documents (memory-add/query copies of the Claude skills, create-skill, …)
+│   ├── skills/            # Structured guidance documents (wiki-add/query, create-skill, …)
 │   ├── workflow/          # User-directed workflows (.dagi/workflow/<name>/workflow.md)
 │   ├── tools/             # Project-local tools (auto-loaded at startup)
 │   ├── gnhf/              # GNHF session artifacts (notes.md — committed to dagi branch)
@@ -1405,15 +1401,14 @@ Then import and register in `agent/tools.py`. A bare `tools/my_tool.py` file is 
 
 ## Skills
 
-Skills are structured guidance documents stored at `.dagi/skills/<name>/SKILL.md`. When the agent calls `skill("memory-add")`, it loads and reads the full document, which contains step-by-step instructions and embedded scripts the agent then follows.
+Skills are structured guidance documents stored at `.dagi/skills/<name>/SKILL.md`. When the agent calls `skill("wiki-add")`, it loads and reads the full document, which contains step-by-step instructions and embedded scripts the agent then follows.
 
 Built-in skills:
 
 | Skill | What it does |
 |-------|-------------|
-| `memory-add` | File an entry in the central memory wiki (folder choice, duplicate check, one-line frontmatter) — run inline by the main agent |
-| `memory-query` | Grep the central memory wiki (project folder, then knowledge, then all) and answer with citations — inline, read-only |
-| `memory-refresh` | Legacy lint for the retired wiki layout — tool disabled pending redesign |
+| `wiki-add` | File an entry in the project wiki (folder choice, duplicate check, one-line frontmatter) |
+| `wiki-query` | Grep the project wiki and answer with citations — read-only |
 | `create-skill` | Scaffold a new skill document |
 | `review-session` | Deep-read sessions described in free text, analyse tasks/actions/errors/corrections across all of them, and accumulate findings into one running review report at `.dagi/self-review/` |
 

@@ -187,12 +187,6 @@
   DAGI stays yolo-only (no approval gate).
   - Mind the LICENSE carve-out on OpenGhost's visual design (non-commercial only, keep attribution).
 
-- **Redesign `memory-refresh` for the central memory wiki** — pending. The skill,
-  subagent and scripts still target the retired layout (its SKILL.md line
-  `{memory_root} = …` now renders confusingly because `memory_root` is the vault root);
-  the `memory_refresh` tool is disabled via `disabled_tools`. Rebuild it as a lint of the
-  four-field frontmatter, layout, stale todos and duplicates
-  (`black_grimoire/src/migrate_wiki/validate.py` is a starting point).
 
 - **Legacy production review (R5, R8, R11, R17)** — separate ID namespace; deferred findings from
   `projects/driverless-agi/production-review-2026-09-15.md` in the central memory

@@ -1,36 +1,27 @@
 """agent/_loop_helpers.py — module-level helpers for the agent loop.
 
 Extracted from agent/loop.py so the loop orchestrator stays under the
-500-line cap. Imported by agent/loop.py; agent/_init_templates.py also uses
-`project_slug`.
+500-line cap. Imported by agent/loop.py.
 """
 from __future__ import annotations
 
-import re
 from pathlib import Path
 from agent.prompts import load_prompt
 
 
-def project_slug(project_path: Path) -> str:
-    """Kebab-case project folder name, matching wiki/projects/<slug>/."""
-    slug = re.sub(r"[^a-z0-9]+", "-", project_path.name.lower()).strip("-")
-    return slug or "project"
+def _build_memory_context(project_path: Path) -> str | None:
+    """Short, static pointer to the project wiki (`<project>/wiki/`).
 
-
-def _build_memory_context(memory_root: Path, project_path: Path) -> str | None:
-    """Short, static per-project pointer to the central memory wiki.
-
-    Only the location is injected — the model searches with the memory-query
+    Only the location is injected — the model searches with the wiki-query
     skill (grep/read) rather than receiving wiki content every turn.
     """
-    wiki_root = memory_root / "wiki"
-    if not wiki_root.exists():
+    wiki_root = project_path / "wiki"
+    if not wiki_root.is_dir():
         return None
     return (
         "[MEMORY]\n"
-        f"Memory wiki: {wiki_root}\n"
-        f"This project: projects/{project_slug(project_path)}/  — search with memory-query "
-        "at task start and before debugging; file with memory-add.\n"
+        f"Project wiki: {wiki_root}  — search with wiki-query at task start and before "
+        "debugging; file with wiki-add.\n"
         "[END MEMORY]"
     )
 
