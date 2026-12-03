@@ -1,9 +1,4 @@
-"""FR-0006: `python -m rpa migrate` — workflow.yaml -> script.py (rpa/scriptgen/migrate.py).
-
-The behavioural check runs the same workflow twice on the same fake UI: once through the YAML
-interpreter (`run_workflow`) and once as the migrated script (its `main`, with a script backend
-that wraps the same `FakeDriver` class), and compares the acts both performed, in order.
-"""
+"""Exercise YAML migration and run the resulting scripts against a fake UI."""
 from __future__ import annotations
 
 import importlib.util
@@ -12,7 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -21,18 +16,16 @@ import yaml
 from rpa import RpaError
 from rpa.__main__ import main as rpa_main
 from rpa.drivers.fake import FakeDriver
-from rpa.interpreter import run_workflow
 from rpa.model import Root
+from rpa.scriptgen._legacy_yaml import load_workflow, parse_workflow
 from rpa.scriptgen.check import check_script
 from rpa.scriptgen.migrate import MigrateError, migrate_workflow
-from rpa.store import WorkflowStore
-from rpa.workflow import load_workflow, parse_workflow, render
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures" / "sales_export.yaml"
 SECRET = "canary-Portal-Pw-7e1d"
 
 
-# -- fakes: one FakeDriver world, driven by the interpreter or by a script ------------------
+# -- fakes: one FakeDriver world driven by the generated script ------------------
 
 class LoggedFake(FakeDriver):
     """FakeDriver that writes every act to a shared log, and can change the UI after an act."""
@@ -138,17 +131,6 @@ def _sales_world(log):
     return {"window": window, "browser": browser}
 
 
-def _no_sleep(_seconds):
-    return None
-
-
-def _run_yaml(tmp_path, data, drivers, *, params=None, environ=None, sleep=_no_sleep):
-    store = WorkflowStore(tmp_path / "yaml" / ".dagi" / "rpa")
-    store.save(parse_workflow(data), status="draft")
-    return run_workflow(store, data["name"], drivers=drivers, params=params, environ=environ or {},
-                        confirm=lambda step, question: True, verify=True, sleep=sleep)
-
-
 def _write_script(tmp_path, data):
     directory = tmp_path / "script" / ".dagi" / "rpa" / data["name"]
     migrate_workflow(parse_workflow(data)).write(directory)
@@ -181,13 +163,8 @@ def _sales_data():
 
 # -- acceptance: sales_export ---------------------------------------------------------------
 
-def test_sales_export_script_does_what_run_workflow_does(tmp_path, monkeypatch):
+def test_migrated_sales_export_runs_the_expected_actions(tmp_path, monkeypatch):
     data = _sales_data()
-
-    yaml_log: list = []
-    result = _run_yaml(tmp_path, data, _sales_world(yaml_log), params={"report_date": "2026-11-30"},
-                       environ={"PORTAL_PW": SECRET})
-    assert result.status == "ok", result.reason
 
     monkeypatch.setenv("PORTAL_PW", SECRET)
     script_log: list = []
@@ -195,9 +172,8 @@ def test_sales_export_script_does_what_run_workflow_does(tmp_path, monkeypatch):
                        ["--report-date", "2026-11-30"])
     assert code == 0
 
-    assert _normalised(script_log) == _normalised(yaml_log)
-    assert [a for _, _, a, _ in yaml_log] == ["click", "set_value", "click", "set_value", "upload"]
-    assert _normalised(yaml_log)[4][3] == "<run_dir>/export.csv"
+    assert [a for _, _, a, _ in script_log] == ["click", "set_value", "click", "set_value", "upload"]
+    assert _normalised(script_log)[4][3] == "<run_dir>/export.csv"
 
 
 def test_sales_export_compiles_passes_its_check_and_help_lists_the_param(tmp_path):
@@ -214,11 +190,11 @@ def test_sales_export_compiles_passes_its_check_and_help_lists_the_param(tmp_pat
     assert "--report-date" in out.stdout
 
 
-def test_template_default_is_the_same_date_the_interpreter_renders(tmp_path):
+def test_template_default_is_yesterday_in_utc(tmp_path):
     script = _write_script(tmp_path, _sales_data())
     default = inspect.signature(_load(script).run).parameters["report_date"].default
     today = datetime.now(timezone.utc).date()
-    assert default == render("{{ yesterday | date('%Y-%m-%d') }}", {}, now=today)
+    assert default == (today - timedelta(days=1)).isoformat()
 
 
 def test_mappings_in_the_source():
@@ -250,7 +226,7 @@ def test_a_secret_in_env_never_reaches_the_generated_files(tmp_path, monkeypatch
             assert SECRET.encode() not in path.read_bytes(), path
 
 
-# -- step features, compared with the interpreter ------------------------------------------
+# -- step features ------------------------------------------
 
 def _main_world(log, tree):
     trees = {"w:1": tree}
@@ -266,39 +242,33 @@ def _step(**kw):
 _BTN = {"role": "Button", "name": "Go", "automation_id": "btn"}
 
 
-def _both(tmp_path, data, tree, *, params=None, argv=()):
-    yaml_log, script_log = [], []
-    drivers, _ = _main_world(yaml_log, [dict(n) for n in tree])
-    result = _run_yaml(tmp_path, data, drivers, params=params)
-    drivers, _ = _main_world(script_log, [dict(n) for n in tree])
-    code = _run_script(_write_script(tmp_path, data), drivers, argv)
-    return result, yaml_log, code, script_log
-
+def _run_on_tree(tmp_path, data, tree, *, argv=()):
+    log = []
+    drivers, _ = _main_world(log, [dict(node) for node in tree])
+    return _run_script(_write_script(tmp_path, data), drivers, argv), log
 
 def test_for_each_over_a_newline_param(tmp_path):
     data = {"name": "fe", "params": {"rows": {"default": "a\nb"}},
             "steps": [_step(act="set_value", value="row {{ item }}", for_each="{{ rows }}")]}
-    result, yaml_log, code, script_log = _both(tmp_path, data, [_BTN], params={"rows": "x\n\ny\nz"},
-                                               argv=["--rows", "x\n\ny\nz"])
-    assert result.status == "ok" and code == 0
-    assert script_log == yaml_log
-    assert [v for *_, v in yaml_log] == ["row x", "row y", "row z"]
+    code, script_log = _run_on_tree(tmp_path, data, [_BTN], argv=["--rows", "x\n\ny\nz"])
+    assert code == 0
+    assert [v for *_, v in script_log] == ["row x", "row y", "row z"]
 
 
 def test_for_each_over_a_list_default(tmp_path):
     data = {"name": "fe2", "params": {"rows": {"default": ["p", "q"]}},
             "steps": [_step(act="set_value", value="{{ item }}", for_each="{{ rows }}")]}
-    result, yaml_log, code, script_log = _both(tmp_path, data, [_BTN])
-    assert result.status == "ok" and code == 0
-    assert script_log == yaml_log and [v for *_, v in yaml_log] == ["p", "q"]
+    code, script_log = _run_on_tree(tmp_path, data, [_BTN])
+    assert code == 0
+    assert [v for *_, v in script_log] == ["p", "q"]
 
 
 @pytest.mark.parametrize("tree", [[], [_BTN]], ids=["absent", "present"])
 def test_if_present(tmp_path, tree):
     data = {"name": "ip", "steps": [_step(if_present={"uia": {"automation_id": "btn"}})]}
-    result, yaml_log, code, script_log = _both(tmp_path, data, tree)
-    assert result.status == "ok" and code == 0
-    assert script_log == yaml_log and len(yaml_log) == len(tree)
+    code, script_log = _run_on_tree(tmp_path, data, tree)
+    assert code == 0
+    assert len(script_log) == len(tree)
 
 
 def test_on_fail_continue_moves_on(tmp_path):
@@ -306,45 +276,39 @@ def test_on_fail_continue_moves_on(tmp_path):
         _step(id="missing", target={"locators": [{"uia": {"automation_id": "nope"}}]}, on_fail="continue"),
         _step(id="ok"),
     ]}
-    result, yaml_log, code, script_log = _both(tmp_path, data, [_BTN])
-    assert result.status == "ok" and code == 0
-    assert script_log == yaml_log and len(yaml_log) == 1
+    code, script_log = _run_on_tree(tmp_path, data, [_BTN])
+    assert code == 0
+    assert len(script_log) == 1
 
 
 def test_without_on_fail_continue_a_missing_element_halts(tmp_path):
     data = {"name": "halt", "steps": [_step(target={"locators": [{"uia": {"automation_id": "nope"}}]}),
                                       _step(id="never")]}
-    result, yaml_log, code, script_log = _both(tmp_path, data, [_BTN])
-    assert result.status == "halted" and code == 2
-    assert script_log == yaml_log == []
+    code, script_log = _run_on_tree(tmp_path, data, [_BTN])
+    assert code == 2
+    assert script_log == []
 
 
-@pytest.mark.parametrize(("value", "status", "exit_code"), [("5", "ok", 0), ("15", "halted", 2)])
-def test_value_equals_requires_an_exact_match_on_the_steps_element(tmp_path, value, status, exit_code):
+@pytest.mark.parametrize(("value", "exit_code"), [("5", 0), ("15", 2)])
+def test_value_equals_requires_an_exact_match_on_the_steps_element(tmp_path, value, exit_code):
     data = {"name": "exact", "steps": [
         _step(expect={"value_equals": {"value": "5"}, "timeout": 0}),
     ]}
     tree = [{**_BTN, "value": value}, {"role": "Edit", "name": "Other", "value": "5"}]
-    result, yaml_log, code, script_log = _both(tmp_path, data, tree)
-    assert result.status == status
+    code, script_log = _run_on_tree(tmp_path, data, tree)
     assert code == exit_code
-    assert script_log == yaml_log
+    assert [action for _, _, action, _ in script_log] == ["click"]
 
 
 def test_retry_acts_once_the_element_appears(tmp_path, monkeypatch):
     data = {"name": "rt", "steps": [_step(retry=1)]}
-
-    yaml_log: list = []
-    drivers, trees = _main_world(yaml_log, [])
-    result = _run_yaml(tmp_path, data, drivers, sleep=lambda s: trees["w:1"].append(dict(_BTN)))
-    assert result.status == "ok"
 
     script_log: list = []
     drivers, trees = _main_world(script_log, [])
     import time
     monkeypatch.setattr(time, "sleep", lambda s: trees["w:1"].append(dict(_BTN)))
     assert _run_script(_write_script(tmp_path, data), drivers) == 0
-    assert script_log == yaml_log and len(yaml_log) == 1
+    assert len(script_log) == 1
 
 
 def test_launched_by_and_close_window(tmp_path):
@@ -354,17 +318,11 @@ def test_launched_by_and_close_window(tmp_path):
          "target": {"locators": [{"uia": {"automation_id": "btn"}}]}},
         {"id": "bye", "act": "close_window", "root": {"window": {"launched_by": "start"}}},
     ]}
-    yaml_log, script_log = [], []
-    for log, run in ((yaml_log, "yaml"), (script_log, "script")):
-        trees = {"w:9": [dict(_BTN)]}
-        d = LoggedFake({"app.exe": _win("w:9", "Whatever title")}, trees, log)
-        drivers = {"window": d, "browser": d}
-        if run == "yaml":
-            assert _run_yaml(tmp_path, data, drivers).status == "ok"
-        else:
-            assert _run_script(_write_script(tmp_path, data), drivers) == 0
-    assert script_log == yaml_log
-    assert [a for _, _, a, _ in yaml_log] == ["click", "close_window"]
+    log = []
+    trees = {"w:9": [dict(_BTN)]}
+    driver = LoggedFake({"app.exe": _win("w:9", "Whatever title")}, trees, log)
+    assert _run_script(_write_script(tmp_path, data), {"window": driver, "browser": driver}) == 0
+    assert [action for _, _, action, _ in log] == ["click", "close_window"]
 
 
 # -- refusals -------------------------------------------------------------------------------
@@ -402,6 +360,10 @@ def test_cli_migrates_once_then_skips_without_force(tmp_path, capsys):
     assert out.startswith("migrated sales_export")
     assert (directory / "script.py").is_file() and (directory / "provenance.json").is_file()
     assert (directory / "workflow.yaml.bak").is_file() and not (directory / "workflow.yaml").exists()
+
+    (directory / "state.json").write_text('{"last_run": {"status": "ok", "at": 123}}', encoding="utf-8")
+    assert rpa_main(["--project", str(project), "list"]) == 0
+    assert capsys.readouterr().out == "sales_export | ok | last run: 123\n"
 
     before = (directory / "script.py").read_bytes()
     assert rpa_main(["migrate", "sales_export", "--project", str(project)]) == 0

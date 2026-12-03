@@ -891,8 +891,8 @@ Spec and plan: `wiki/tasks/2026-10-07_code-mode/`.
 
 ### Computer use and RPA
 
-dagi can operate Windows desktop apps and Firefox pages, record a successful run as a
-declarative workflow, replay it with no model calls, and repair it with your approval.
+dagi can operate Windows desktop apps and Firefox pages, save a successful recording
+as a standalone Python script, run it without model calls, and repair it in chat.
 Windows only.
 
 **Install** (into the `dagi` env):
@@ -921,67 +921,48 @@ listed), `computer_use_inspect_window` (numbered outline + optional set-of-marks
 (click / type / key / select / close_window …, always on an element from an observation),
 `computer_use_wait_for_window_state`. Keys use chord syntax: `ctrl+shift+s`.
 
-**Record → verify → approve → run:**
+**Record, save, run, and repair**
 
-1. Ask dagi to record (`rpa_record`), do the task with the computer-use tools, then save
-   (`rpa_save`). The compiler writes `.dagi/rpa/<name>/workflow.yaml` (a draft): each
-   step has a root, a target with a locator ladder (UIA automation id / DOM id or testid →
-   role + name → opt-in coordinates), an `expect` check, and optional `confirm`, `retry`,
-   `if_present`, `for_each`.
-2. Verify run: `rpa_run` with `verify=true` (or the **Verify run** button in the
-   Workflows rail view). A clean run records the content hash.
-3. Approve: `rpa_approve` (or **Approve**). Approval pre-approves `confirm: once` steps.
-   Any later edit to the workflow makes it a draft again.
-4. Run: `rpa_run` (or **Run**). Running a workflow that is not approved works, with a
-   warning.
+1. Start a recording with `rpa_record` and complete the task using the computer-use tools.
+2. Save it with `rpa_save`. The tool writes `.dagi/rpa/<name>/script.py` and
+   `provenance.json`. Use `params` to expose recorded values as typed command-line
+   arguments and `secrets` to read sensitive values from environment variables.
+3. Run it from chat with `rpa_run(name=..., args={...})` or from the shell:
 
-The rail view's buttons send the matching request to the agent as a chat message; they
-do nothing while dagi is busy or waiting for your answer.
+   ```bash
+   python .dagi/rpa/<name>/script.py --help
+   python .dagi/rpa/<name>/script.py --report-date 2026-12-01
+   ```
 
-**From the shell** (no agent, no model):
+4. If the script halts, inspect its evidence in `.dagi/rpa/<name>/runs/<timestamp>/`
+   with `rpa_repair`. dagi can inspect the current UI and propose a unified diff with
+   `rpa_patch`. Review the diff in chat before dagi applies it or re-runs the script.
+   New locators must come from observed elements.
 
-```bash
-python -m rpa run <name> --param key=value --verify
-```
+`python -m rpa list` shows saved scripts and their last recorded run status.
+`python -m rpa show <name>` shows the script's `run()` signature and state.
+Use `python -m rpa migrate <name>` or `python -m rpa migrate --all` to convert
+legacy recordings. Migration keeps the original file as `workflow.yaml.bak`.
 
-```bash
-python -m rpa approve <name>
-```
-
-`python -m rpa list` and `python -m rpa show <name>` also work. Exit codes for `run`:
-0 ok, 1 degraded (a lower locator rung matched), 2 halted, 3 usage/config error,
-4 cancelled.
-
-**Stop** — press **Esc** anywhere during a replay (a keyboard hook catches it even when the
-driven app has focus). The run ends as `cancelled`, not halted. Moving the mouse to a
-screen corner is the failsafe.
-
-**Halt and repair** — when a step finds no unique match, the run halts and saves evidence in
-`.dagi/rpa/<name>/runs/<timestamp>/` (`run.json`, `outline.txt`, `halt.png`). The GUI shows
-a halt card (Screenshot / Repair / Dismiss). dagi offers a repair but never starts one
-unasked. `rpa_repair` shows the evidence; dagi explores with `computer_use_inspect_window`, then proposes
-`rpa_patch` ops (replace / insert / delete steps). Every new locator comes from an
-observed element — dagi cannot type a locator. You see the diff and choose
-**Approve and re-run** or **Reject**; a changed confirm step needs a second confirmation.
-After a clean verify re-run, approve the workflow again.
+Script exit codes are 0 (ok), 1 (degraded), 2 (halted), 3 (usage or configuration
+error), 4 (cancelled), and 5 (denied). During a run started with `rpa_run`, press
+**Esc** to cancel. Moving the mouse to a screen corner is the desktop failsafe.
 
 **Safety gates**:
 - First action in each app or site asks for permission (`ask_user`, no recommended option).
 - Sensitive actions ask every time: send, submit, delete, remove, pay, purchase, buy,
-  transfer, post, publish, confirm, sign out, log out, don't save / discard, or a step
-  marked `sensitive: true`.
+  transfer, post, publish, confirm, sign out, log out, don't save / discard, or an action marked `sensitive=True` in the script.
 - Password fields show `[secure]` and never appear in outlines, traces or logs. Secrets
-  are referenced as `${env:NAME}` (live) or `secrets: {name: {env: NAME}}` (workflows).
+  are referenced as `${env:NAME}` (live) or read by `ctx.secret("NAME")` in scripts.
 - In `autonomous` mode, or with no frontend to ask, every gate denies.
 - Not a sandbox: `bash`/`code` can still script the drivers directly and skip the gates.
 
 **Limitations (v1)**: no scheduler (workflows run on request only); no OCR or image
-matching (recorded for later); no `code:` steps; attaching to a window dagi did not open
-is not possible; a patch cannot change a step's window or page (re-record instead);
+matching (recorded for later); attaching to a window dagi did not open is unavailable;
 Electron apps (VS Code, Slack, Teams, …) are launched with `--force-renderer-accessibility`
 and expose few stable ids; a minimized window is restored before it is observed.
 
-Spec, decisions and plan: `wiki/tasks/2026-10-10_rpa-computer-use/`.
+See the [RPA scripts design](wiki/design/rpa-scripts.md).
 
 ### Document Conversion Service
 

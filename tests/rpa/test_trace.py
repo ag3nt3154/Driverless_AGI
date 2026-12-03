@@ -52,9 +52,8 @@ def test_start_refuses_a_duplicate_name(tmp_path):
 
 
 def test_start_refuses_when_a_workflow_already_exists(tmp_path):
-    from rpa.workflow import Step, Workflow
     store = WorkflowStore(tmp_path)
-    store.save(Workflow(name="demo", steps=[Step(id="s1", act="click")]))
+    (store.dir("demo") / "workflow.yaml").touch()
     recorder, _store, _driver = _recorder(tmp_path)
     with pytest.raises(RpaError):
         recorder.start()
