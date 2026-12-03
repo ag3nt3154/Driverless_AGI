@@ -1,10 +1,8 @@
-"""pyside_gui/rpa_cards.py — parse a halted rpa_run/rpa_patch result into the
-data a halt card needs (Subtask 19). Pure: no Qt, no I/O beyond checking for
-``halt.png`` next to the run's evidence.
+"""Parse a halted rpa_run/rpa_patch result for the conversation's halt card.
 
-``tools/rpa/_run.py`` emits the halt line verbatim on HALT (and ``_repair.py``
-appends the same ``rpa_run`` output after a patch, so a patch result can carry
-it too):
+``tools/rpa/_run.py`` includes the evidence directory in its halt line.
+``rpa_patch`` can carry the same output after a patch. The script's
+``halt.json`` may follow the line.
 
     Step `<step_id>` halted: <reason>. Evidence: <run_dir>. Offer the Admiral
     a repair (rpa_repair) — do not start it unasked.
@@ -22,7 +20,7 @@ __all__ = ["HaltInfo", "parse_rpa_halt"]
 
 _RPA_TOOLS = ("rpa_run", "rpa_patch")
 _SUFFIX = "Offer the Admiral a repair (rpa_repair) — do not start it unasked."
-_STEP_RE = re.compile(r"Step `([^`]+)` halted: (.*)", re.DOTALL)
+_STEP_RE = re.compile(r"^Step `([^`\n]+)` halted: (.*)", re.DOTALL | re.MULTILINE)
 _EVIDENCE_SEP = ". Evidence: "
 
 
@@ -32,12 +30,11 @@ class HaltInfo:
     step: str
     reason: str
     run_dir: Path
-    screenshot: "Path | None"
+    screenshot: Path | None
 
 
-def parse_rpa_halt(tool_name: str, result: object) -> "HaltInfo | None":
-    """``None`` for any non-halt result (ok/degraded/cancelled/error) or any
-    tool other than rpa_run/rpa_patch."""
+def parse_rpa_halt(tool_name: str, result: object) -> HaltInfo | None:
+    """Find a halt with an evidence path that identifies the saved script."""
     if tool_name not in _RPA_TOOLS or not isinstance(result, str):
         return None
 
@@ -57,10 +54,17 @@ def parse_rpa_halt(tool_name: str, result: object) -> "HaltInfo | None":
     if sep_at == -1:
         return None
     reason = rest[:sep_at]
-    run_dir = Path(rest[sep_at + len(_EVIDENCE_SEP):])
+    evidence = rest[sep_at + len(_EVIDENCE_SEP):]
+    if not evidence or evidence == "None":
+        return None
+    run_dir = Path(evidence)
 
     name = run_dir.parent.parent.name
-    # halt.png: a YAML workflow run; screenshot.png: a script run (FR-0004).
-    screenshot = next((run_dir / f for f in ("halt.png", "screenshot.png") if (run_dir / f).exists()), None)
+    if not name:
+        return None
+    for filename in ("screenshot.png", "halt.png"):
+        screenshot = run_dir / filename
+        if screenshot.is_file():
+            return HaltInfo(name=name, step=step, reason=reason, run_dir=run_dir, screenshot=screenshot)
 
-    return HaltInfo(name=name, step=step, reason=reason, run_dir=run_dir, screenshot=screenshot)
+    return HaltInfo(name=name, step=step, reason=reason, run_dir=run_dir, screenshot=None)
