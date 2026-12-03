@@ -15,6 +15,9 @@ from unittest.mock import MagicMock
 from pyside_gui._dispatch import dispatch_workflow_action, workflow_action_refusal
 
 
+_RUN_MESSAGE = 'Run script `x` with args {"report_date": "2026-12-03", "count": 4} (rpa_run).'
+
+
 def _session(*, busy=False, waiting=False):
     session = MagicMock()
     session.busy = busy
@@ -42,7 +45,7 @@ def test_dispatch_refuses_while_busy_and_never_sends():
     win = MagicMock()
     win._active = _session(busy=True)
 
-    dispatch_workflow_action(win, "Run workflow `x` (rpa_run).")
+    dispatch_workflow_action(win, _RUN_MESSAGE)
 
     win._active._conversation.append_error.assert_called_once_with(
         "dagi is busy — try again when the turn ends"
@@ -54,7 +57,7 @@ def test_dispatch_refuses_with_pending_ask_and_never_sends():
     win = MagicMock()
     win._active = _session(waiting=True)
 
-    dispatch_workflow_action(win, "Approve workflow `x` (rpa_approve).")
+    dispatch_workflow_action(win, _RUN_MESSAGE)
 
     win._active._conversation.append_error.assert_called_once()
     win._active._on_input_submitted.assert_not_called()
@@ -64,9 +67,7 @@ def test_dispatch_sends_like_typed_input_when_free():
     win = MagicMock()
     win._active = _session()
 
-    dispatch_workflow_action(win, "Verify workflow `x` (rpa_run with verify=true).")
+    dispatch_workflow_action(win, _RUN_MESSAGE)
 
     win._active._conversation.append_error.assert_not_called()
-    win._active._on_input_submitted.assert_called_once_with(
-        "Verify workflow `x` (rpa_run with verify=true)."
-    )
+    win._active._on_input_submitted.assert_called_once_with(_RUN_MESSAGE)

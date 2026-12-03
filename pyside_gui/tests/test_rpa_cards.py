@@ -21,6 +21,7 @@ from pyside_gui.conversation import ConversationView
 from pyside_gui.rpa_cards import HaltInfo, parse_rpa_halt
 from pyside_gui.tests.session_stub import StubSession
 from pyside_gui.tests.test_conversation_reasoning import evaluate, view  # noqa: F401
+from tools.rpa._run import _halt_lines
 
 _SUFFIX = "Offer the Admiral a repair (rpa_repair) — do not start it unasked."
 
@@ -58,9 +59,10 @@ def test_parses_halt_with_a_screenshot(tmp_path):
 def test_parses_a_script_halt_with_screenshot_png_and_trailing_halt_json(tmp_path):
     run_dir = tmp_path / "demo" / "runs" / "20261130-101500-000"
     run_dir.mkdir(parents=True)
+    (run_dir / "halt.png").write_bytes(b"\x89PNG")
     (run_dir / "screenshot.png").write_bytes(b"\x89PNG")
-    result = ("status: halted\n" + _halt_line("line 42 (click)", "no locator matched", run_dir)
-              + '\nhalt.json:\n{"helper": "click", "line": 42}')
+    (run_dir / "halt.json").write_text('{"helper": "click", "line": 42}', encoding="utf-8")
+    result = "\n".join(["status: halted", *_halt_lines(str(run_dir), "no locator matched")])
     info = parse_rpa_halt("rpa_run", result)
     assert info == HaltInfo(name="demo", step="line 42 (click)", reason="no locator matched",
                             run_dir=run_dir, screenshot=run_dir / "screenshot.png")
@@ -96,6 +98,7 @@ def test_rpa_patch_result_carries_the_same_halt_line(tmp_path):
     ("rpa_patch", "not patched"),
     ("some_other_tool", "Step `x` halted: y. Evidence: z. " + _SUFFIX),
     ("rpa_run", None),
+    ("rpa_run", "\n".join(["status: halted", *_halt_lines(None, None)])),
 ])
 def test_non_halt_results_return_none(tool_name, result):
     assert parse_rpa_halt(tool_name, result) is None

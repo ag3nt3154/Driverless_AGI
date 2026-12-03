@@ -1,6 +1,6 @@
 # AGENTS.md
 
-> Last updated: 2026-12-02 | [README](README.md) | [TODO](TODO.md) | [Task specs & plans](wiki/tasks/)
+> Last updated: 2026-12-03 | [README](README.md) | [TODO](TODO.md) | [Task specs & plans](wiki/tasks/)
 
 ## Overview
 
@@ -11,7 +11,9 @@ private throwaway board only while the configured central board is unavailable.
 In the GUI, the main agent can also `spawn_agent` visible, steerable peer agents that take tasks
 and report results over the board; typed subagents stay the headless/isolated path
 ([wiki](wiki/design/model-spawned-gui-peers.md)).
-RPA recordings are saved as standalone Python scripts. See the [RPA scripts design](wiki/design/rpa-scripts.md).
+RPA recordings are saved as standalone Python scripts. The GUI Workflows rail reads their
+signatures and last run, then sends Run and Repair requests through the active session.
+See the [RPA scripts design](wiki/design/rpa-scripts.md).
 
 ## Rules
 
