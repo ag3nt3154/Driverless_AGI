@@ -210,6 +210,21 @@ def test_ui_act_autonomous_config_denies_and_records_no_act():
     assert ask_spy.calls == []  # autonomous denies without ever asking
 
 
+def test_ui_act_unattended_cli_denies_app_permission_and_records_no_act():
+    """The CLI without a TTY keeps the default answerer ("Allow" is the first option);
+    the app-permission gate must deny instead of taking that as consent."""
+    from agent.log_callbacks import build_cli_callbacks
+    driver = FakeDriver({"r1": _ROOT}, {"r1": copy.deepcopy(_BIG_TREE)})
+    session = UiSession(_Cfg(), build_cli_callbacks(False), uia_driver=driver)
+    root_id = _observed_root_id(session)
+    obs_id = _observe(session, root_id)
+
+    result = ComputerUseInteractWithWindowTool(session).run(root=root_id, target=0, action="click", obs=obs_id)
+
+    assert result.startswith("Error (SafetyDenied):")
+    assert driver.acts == []
+
+
 def test_ui_act_sensitive_button_asks_with_no_recommended_option():
     session, driver, ask_spy = _make_session(_BIG_TREE)
     root_id = _observed_root_id(session)

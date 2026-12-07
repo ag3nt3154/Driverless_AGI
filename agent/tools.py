@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Iterable
 
 from agent._loop_config import resolve_memory_root
+from agent._loop_config import unattended_ask_user as _default_ask_user  # tests / headless callers
 from agent.base_tool import BaseTool
 from agent.registry import ToolRegistry
 from tools.bash import BashTool
@@ -104,12 +105,6 @@ def _load_project_tools(project_path: Path) -> list[BaseTool]:
     return loaded
 
 
-def _default_ask_user(question: str, options: list[dict], timeout: "float | None") -> str:  # noqa: ARG001
-    """Fallback on_ask_user for tests / headless callers (no callbacks supplied)."""
-    return next(
-        (o["label"] for o in options if o.get("recommended")),
-        options[0]["label"] if options else "",
-    )
 
 
 

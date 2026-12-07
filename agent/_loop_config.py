@@ -24,6 +24,29 @@ def resolve_memory_root(configured: Path | None) -> Path:
     return (configured if configured is not None else DEFAULT_MEMORY_ROOT).resolve()
 
 
+def unattended_ask_user(question: str, options: list[dict], timeout: "float | None") -> str:  # noqa: ARG001
+    """Default on_ask_user when no person can answer (headless CLI, tests): the recommended
+    option, else the first one, so ordinary questions keep the session moving.
+
+    It is NOT consent: approval options put "allow" first, so approval gates must check
+    `can_ask_person` and deny when this default is the answerer."""
+    return next(
+        (o["label"] for o in options if o.get("recommended")),
+        options[0]["label"] if options else "",
+    )
+
+
+unattended_ask_user.unattended = True  # type: ignore[attr-defined]
+
+
+def can_ask_person(callbacks) -> bool:
+    """True if `callbacks.on_ask_user` can reach a person: it exists and is not marked
+    unattended. Approval gates (app permission, sensitive actions, rpa_run confirms,
+    rpa_patch) deny when this is False."""
+    ask = getattr(callbacks, "on_ask_user", None) if callbacks is not None else None
+    return ask is not None and not getattr(ask, "unattended", False)
+
+
 @dataclass
 class CompactionResult:
     did_compact: bool
@@ -187,10 +210,7 @@ class AgentCallbacks:
         default=lambda snapshot: None
     )
     on_ask_user:       Callable[[str, list, "float | None"], str] = field(
-        default=lambda question, options, timeout: next(
-            (o["label"] for o in options if o.get("recommended")),
-            options[0]["label"] if options else "",
-        )
+        default=unattended_ask_user  # not consent: see can_ask_person
     )
     # Factory for subagent stdout relay: takes subagent_type, returns per-event callback.
     # None in headless / CLI mode — subagent output is not relayed.

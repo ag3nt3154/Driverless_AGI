@@ -354,7 +354,7 @@ def test_a_deny_reply_ends_the_run_denied(tmp_path):
     assert "status: denied" in out
 
 
-@pytest.mark.parametrize("how", ["no_asker", "autonomous", "asker_fails"])
+@pytest.mark.parametrize("how", ["no_asker", "autonomous", "asker_fails", "unattended_cli"])
 def test_without_an_answer_the_confirm_is_denied(tmp_path, how):
     session, _driver = _make_session(tmp_path)
     spy = session.callbacks
@@ -362,6 +362,11 @@ def test_without_an_answer_the_confirm_is_denied(tmp_path, how):
         session.callbacks = None
     elif how == "autonomous":
         session.config.autonomous = True
+    elif how == "unattended_cli":
+        # The CLI without a TTY keeps the default answerer, which picks the first option
+        # ("Allow once"); an approval gate must not take that as a person's yes.
+        from agent.log_callbacks import build_cli_callbacks
+        session.callbacks = build_cli_callbacks(False)
     else:
         session.callbacks.on_ask_user = lambda q, o, t: (_ for _ in ()).throw(TimeoutError("no answer"))
     _stub(tmp_path, _CONFIRM_BODY)
@@ -584,6 +589,21 @@ def test_a_diff_using_an_observed_locator_is_asked_and_written_on_allow(tmp_path
     assert (directory / "script.py").read_text(encoding="utf-8") == new
     provenance = json.loads((directory / "provenance.json").read_text(encoding="utf-8"))
     assert {"uia": {"automation_id": "btnCancel"}} in provenance["locators"]
+
+
+def test_an_unattended_session_never_applies_a_patch(tmp_path):
+    """With no person to answer (CLI default answerer), a valid patch is not written."""
+    from agent.log_callbacks import build_cli_callbacks
+    session, directory, source = _saved_script(tmp_path)
+    obs = _observe(session, "w:r1")
+    before = (directory / "script.py").read_bytes()
+    session.callbacks = build_cli_callbacks(False)
+
+    out = RpaPatchTool(session).run(name="demo", diff=_udiff(source, source.replace(_OK, _CANCEL, 1)),
+                                    new_locators=[{"root": "w:r1", "obs": obs, "index": 4}])
+
+    assert out.startswith("Error (RpaError): a patch requires asking the Admiral")
+    assert (directory / "script.py").read_bytes() == before
 
 
 def test_new_locators_must_be_observation_references(tmp_path):

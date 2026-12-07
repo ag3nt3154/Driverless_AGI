@@ -102,4 +102,28 @@ def build_cli_callbacks(verbose: bool = False, prefix: str = "") -> AgentCallbac
         on_stream_start=on_stream_start, on_stream_end=on_stream_end,
         on_assistant_text_delta=on_assistant_text_delta,
         on_reasoning_delta=on_reasoning_delta,
+        **({"on_ask_user": _stdin_ask_user} if _stdin_is_tty() else {}),
     )
+
+
+def _stdin_is_tty() -> bool:
+    try:
+        return sys.stdin is not None and sys.stdin.isatty()
+    except (AttributeError, ValueError):  # closed or replaced stdin
+        return False
+
+
+def _stdin_ask_user(question: str, options: list[dict], timeout: "float | None") -> str:  # noqa: ARG001
+    """Ask the person at the terminal. A number picks that option; other text is the answer.
+    Without a TTY the CLI keeps the unattended default, which approval gates refuse."""
+    print(f"\n[ask_user] {question}", flush=True)
+    for i, option in enumerate(options, 1):
+        desc = option.get("description")
+        print(f"  {i}. {option['label']}" + (f" — {desc}" if desc else ""), flush=True)
+    try:
+        reply = input("> ").strip()
+    except EOFError:
+        return ""
+    if reply.isdigit() and 1 <= int(reply) <= len(options):
+        return options[int(reply) - 1]["label"]
+    return reply

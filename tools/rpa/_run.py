@@ -23,6 +23,7 @@ import sys
 import threading
 from pathlib import Path
 
+from agent._loop_config import can_ask_person
 from agent.base_tool import BaseTool
 from rpa import RpaError
 from rpa.hotkey import EscWatcher
@@ -56,8 +57,7 @@ def _error(exc: RpaError) -> str:
 def _can_ask(session: UiSession) -> bool:
     if bool(getattr(session.config, "autonomous", False)):
         return False
-    callbacks = session.callbacks
-    return callbacks is not None and getattr(callbacks, "on_ask_user", None) is not None
+    return can_ask_person(session.callbacks)
 
 
 def _ask_allow(session: UiSession, question: str) -> bool:

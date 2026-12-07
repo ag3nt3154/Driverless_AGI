@@ -26,6 +26,7 @@ import uuid
 from pathlib import Path
 from typing import Callable
 
+from agent._loop_config import can_ask_person
 from rpa.drivers.base import Driver
 from rpa.lock import DesktopLock
 from rpa.model import Root
@@ -37,8 +38,8 @@ _FIREFOX_PROFILE_SUBPATH = Path(".dagi") / "rpa" / "firefox-profile"
 
 def _ask_wrapper(callbacks) -> "Callable[[str, list[dict]], str] | None":
     """`ask` for SafetyGate: calls callbacks.on_ask_user with no timeout, or
-    None (deny) when there is no frontend to answer — e.g. autonomous runs."""
-    if callbacks is None or getattr(callbacks, "on_ask_user", None) is None:
+    None (deny) when no person can answer — no frontend, or the unattended default."""
+    if not can_ask_person(callbacks):
         return None
 
     def ask(question: str, options: list[dict]) -> str:
