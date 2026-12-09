@@ -88,6 +88,36 @@ def test_expand_and_collapse_restore_pet_position(pet):
     assert pet.pos() == start
 
 
+def test_double_click_on_pet_opens_and_closes_notepad(pet):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    start = pet.pos()
+    QTest.mouseDClick(pet, Qt.MouseButton.LeftButton, pos=QPoint(10, 10))
+    assert pet.is_expanded()
+    pet_spot = QPoint(pet.width() // 2, 10)  # the pet sits centred above the notepad
+    QTest.mouseDClick(pet, Qt.MouseButton.LeftButton, pos=pet_spot)
+    assert not pet.is_expanded()
+    assert pet.pos() == start
+
+
+def test_double_click_below_pet_does_not_close_notepad(pet):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    pet.expand()
+    QTest.mouseDClick(pet, Qt.MouseButton.LeftButton, pos=QPoint(5, _PET_SIZE.height() + 5))
+    assert pet.is_expanded()
+
+
+def test_right_double_click_does_nothing(pet):
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    QTest.mouseDClick(pet, Qt.MouseButton.RightButton, pos=QPoint(10, 10))
+    assert not pet.is_expanded()
+
+
 def test_collapse_after_drag_keeps_pet_where_it_is_shown(pet):
     pet.expand()
     pet.move(100, 100)

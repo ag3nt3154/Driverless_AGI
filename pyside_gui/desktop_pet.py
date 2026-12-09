@@ -48,7 +48,7 @@ def pet_position(window: QRect) -> QPoint:
 class DesktopPetWindow(QWidget):
     """Frameless always-on-top pet that cycles VAD emote GIFs, with a collapsible notepad.
 
-    Right-click the pet for the notepad menu. The notepad editor is created lazily
+    Double-click the pet to open or close the notepad; right-click it for the notepad menu. The notepad editor is created lazily
     on first open and only hidden on collapse, so reopening keeps undo history.
     """
 
@@ -225,6 +225,15 @@ class DesktopPetWindow(QWidget):
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         self._drag_origin = None
         event.accept()
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        # Only the pet strip toggles; the notepad below it keeps its own double-clicks.
+        if event.button() == Qt.MouseButton.LeftButton and event.position().y() < _PET_SIZE.height():
+            self._drag_origin = None
+            self.toggle_notepad()
+            event.accept()
+            return
+        super().mouseDoubleClickEvent(event)
 
     # ── GIF cycling ───────────────────────────────────────────────────────────
 
