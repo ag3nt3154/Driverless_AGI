@@ -130,7 +130,8 @@ def main():
         for name in sorted(names | available):
             version, skills = _package(DAGI_ROOT, name)
             state = "enabled" if name in names else "disabled"
-            print(f"{name} {version} ({state}): {', '.join(skills)}")
+            label = name.replace("-", " ").title()
+            print(f"{label} [{name}] {version} ({state}): {', '.join(skills)}")
         _, errors = enabled_skills(DAGI_ROOT)
         if errors:
             parser.error(str(errors))

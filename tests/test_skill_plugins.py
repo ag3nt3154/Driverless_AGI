@@ -27,6 +27,8 @@ def test_native_catalogs_share_one_version_and_skill_tree():
     native = json.loads((PACKAGE / ".claude-plugin/plugin.json").read_text())
     assert portable["version"] == native["version"]
     assert portable["name"] == native["name"] == NAME
+    assert native["displayName"] == "Dagi Workflow"
+    assert portable["extensions"]["com.openai"]["interface"]["displayName"] == native["displayName"]
     assert {p.name for p in (PACKAGE / "skills").iterdir()} == {
         "enter-workflow", "plan-features", "implement-fr", "make-pr", "review-pr"
     }

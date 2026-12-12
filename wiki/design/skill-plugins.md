@@ -6,6 +6,9 @@ updated: 2026-12-12
 ---
 # Shared skill plugins
 
+The first package is **Dagi Workflow**. Its install ID and skill namespace stay
+`dagi-workflow` in the `dagi` marketplace.
+
 See [installation and releases](../../plugins/dagi-workflow/README.md) and
 [distribution decision](../decisions/skill-plugin-checkout.md).
 

@@ -1,5 +1,6 @@
 {
   "name": "dagi-workflow",
+  "displayName": "Dagi Workflow",
   "author": { "name": "ag3nt3154" },
   "version": "1.0.0",
   "description": "Plan feature requests, implement queued work, and prepare and review pull requests."

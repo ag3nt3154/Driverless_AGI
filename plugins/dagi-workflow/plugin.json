@@ -1,6 +1,13 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "dagi-workflow",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Dagi Workflow"
+      }
+    }
+  },
   "version": "1.0.0",
   "description": "Plan feature requests, implement queued work, and prepare and review pull requests."
 }
