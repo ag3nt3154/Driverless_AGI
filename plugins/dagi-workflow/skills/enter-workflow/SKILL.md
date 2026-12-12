@@ -3,8 +3,9 @@ name: enter-workflow
 description: "Start a task, classify work, or route requests for planning, implementation, PR creation and review."
 ---
 
-Read the target project's instructions and check the working tree before editing. Search its
-wiki for relevant decisions, open requests and known failures. Preserve unrelated changes.
+Read the project's instructions. Search wiki tags for relevant topics, then follow links
+between entries to find decisions, open requests and known failures. Use full-text search
+when tags and links leave gaps. Check the working tree and preserve unrelated changes.
 Follow the user's scope and the host's permission rules throughout.
 
 Choose the most specific route. Load siblings from this package using the host's registered

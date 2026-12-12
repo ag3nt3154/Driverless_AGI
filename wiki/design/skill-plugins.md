@@ -1,7 +1,7 @@
 ---
 title: 'Shared workflow skills for Dagi, Claude Code and Codex'
 description: 'One tracked skills tree with native external catalogs and checkout-local Dagi activation.'
-tags: [plugins, skills, enter-workflow, codex, claude-code]
+tags: [plugins, skills, enter-workflow, codex, claude-code, wiki-search]
 updated: 2026-12-12
 ---
 # Shared skill plugins
@@ -17,6 +17,9 @@ copies remain separate.
 
 Keep skills short. Capture the user's preferences, decisions and hard requirements.
 Leave routine engineering choices to the model.
+
+Keep wiki retrieval in `enter-workflow`. Search tags, follow relevant links and
+use full-text search to fill gaps. No separate query skill is needed.
 
 For substantial work, investigate and discuss design alternatives, trade-offs and
 required tests with the user. Once agreed, use `wiki-add` to summarize the design,
