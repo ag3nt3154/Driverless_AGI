@@ -3,9 +3,6 @@ and top-level resolve_model_config()/save_config() behaviour (complements the
 key-resolution tests in test_config_loader.py)."""
 from __future__ import annotations
 
-import os
-from unittest.mock import patch
-
 import pytest
 import yaml
 
@@ -129,8 +126,7 @@ class TestResolveModelConfig:
 
     def test_falls_back_to_builtin_default_when_no_config_at_all(self, tmp_path):
         missing = tmp_path / "missing.yaml"
-        with patch.dict(os.environ, {}, clear=False):
-            cfg = resolve_model_config(None, config_path=missing)
+        cfg = resolve_model_config(None, config_path=missing)
         assert cfg.model == "gpt-4o"
 
     def test_unknown_model_id_raises_key_error(self, tmp_path):

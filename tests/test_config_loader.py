@@ -1,9 +1,6 @@
 """tests/test_config_loader.py — Tests for config_loader key resolution."""
 from __future__ import annotations
 
-import os
-from unittest.mock import patch
-
 import pytest
 
 from agent.config_loader import _build_config_from_entry, _load_expression_interval
@@ -17,13 +14,12 @@ def test_direct_api_key_used_when_present():
         "api_key": "sk-direct-key-123",
         "name": "Test Model",
     }
-    with patch.dict(os.environ, {}, clear=False):
-        cfg = _build_config_from_entry(entry, {})
+    cfg = _build_config_from_entry(entry, {})
     assert cfg.api_key == "sk-direct-key-123"
     assert cfg.base_url == "https://custom.provider/v1"
 
 
-def test_api_key_env_used_when_no_direct_key():
+def test_api_key_env_used_when_no_direct_key(monkeypatch):
     """api_key_env pointer must still work when api_key is absent."""
     entry = {
         "model": "my-model",
@@ -31,12 +27,12 @@ def test_api_key_env_used_when_no_direct_key():
         "api_key_env": "MY_CUSTOM_KEY",
         "name": "Test Model",
     }
-    with patch.dict(os.environ, {"MY_CUSTOM_KEY": "sk-env-key-456"}):
-        cfg = _build_config_from_entry(entry, {})
+    monkeypatch.setenv("MY_CUSTOM_KEY", "sk-env-key-456")
+    cfg = _build_config_from_entry(entry, {})
     assert cfg.api_key == "sk-env-key-456"
 
 
-def test_empty_direct_key_falls_back_to_env():
+def test_empty_direct_key_falls_back_to_env(monkeypatch):
     """Empty string api_key must fall back to api_key_env lookup."""
     entry = {
         "model": "my-model",
@@ -45,8 +41,8 @@ def test_empty_direct_key_falls_back_to_env():
         "api_key_env": "MY_CUSTOM_KEY",
         "name": "Test Model",
     }
-    with patch.dict(os.environ, {"MY_CUSTOM_KEY": "sk-env-fallback"}):
-        cfg = _build_config_from_entry(entry, {})
+    monkeypatch.setenv("MY_CUSTOM_KEY", "sk-env-fallback")
+    cfg = _build_config_from_entry(entry, {})
     assert cfg.api_key == "sk-env-fallback"
 
 
