@@ -1,7 +1,7 @@
 ---
 title: 'Shared workflow skills for Dagi, Claude Code and Codex'
 description: 'One tracked skills tree with native external catalogs and checkout-local Dagi activation.'
-tags: [plugins, skills, enter-workflow, codex, claude-code, wiki-search]
+tags: [plugins, skills, enter-workflow, codex, claude-code, wiki-search, FR-CONVENTIONS]
 updated: 2026-12-12
 ---
 # Shared skill plugins
@@ -13,7 +13,7 @@ Interactive work and asynchronous FR delivery share the same entry point. Releas
 the learning skills together from plugins/dagi-workflow/skills. Standalone personal
 copies remain separate.
 
-## Workflow guidance in 1.0.2
+## Workflow guidance in 1.0.3
 
 Keep skills short. Capture the user's preferences, decisions and hard requirements.
 Leave routine engineering choices to the model.
@@ -60,14 +60,25 @@ publish a ready follow-up such as FR-0012-01 on that branch with the parent FR,
 target PR, corrections and tests. Any available implementer can take it. Keep the
 same PR open and review again after corrections.
 
-The independent reviewer may merge autonomously after verifying the agreed design,
+The independent reviewer may squash-merge autonomously after verifying the agreed design,
 acceptance criteria and required tests. Rebase a behind branch onto main, resolve
 straightforward conflicts, rerun required tests and review affected changes before
 merging. Escalate ambiguous conflicts. All branch documentation lands with the PR.
 
-The [protocol](../requests/PROTOCOL.md) and [template](../requests/FR-TEMPLATE.md)
-define queue state. One lease on the original branch protects claims, corrections
-and review writes. The skills provide instructions, with no background scheduler.
+The plugin owns [FR conventions](../../plugins/dagi-workflow/references/FR-CONVENTIONS.md)
+and the [template](../../plugins/dagi-workflow/references/FR-TEMPLATE.md). One lease
+on the original branch protects claims, corrections and review writes. The skills
+provide instructions, with no background scheduler.
+
+Planning owns publication. Implementation selects and verifies work. PR creation
+handles delivery. Review owns corrections and merge. Local adjustments, environment
+and test commands belong in AGENTS.md or CLAUDE.md. Required tests can include UI
+interactions and screenshots. Reference the evidence in Implementation.
+
+New filenames include a short slug. Match exact frontmatter IDs so old ID-only
+files and links remain valid. Personal skills that use the retired PROTOCOL.md
+as an onboarding marker need separate updates. Select the plugin's namespaced
+skills to use these conventions.
 
 ### Learning
 
@@ -105,6 +116,12 @@ direct skills/<name>/SKILL.md children. Use lowercase kebab-case names and suppl
 description and instructions. The Claude manifest has the same name and version.
 Both catalogs reference the package directory. Keep every distributed package Markdown-only.
 Dagi neither runs plugin hooks nor exposes plugins through run_skill_script.
+
+Native hosts resolve links relative to SKILL.md. Dagi appends the Markdown content
+of each direct link to `../../references/<filename>.md` once per skill. It does not
+expand nested links. Missing, empty or redirected references invalidate the package.
+Verify the upgrade by comparing installed reference hashes and checking links in both
+native caches. Dagi tests cover reference updates, role selection and path validation.
 
 ## Selection and refresh
 

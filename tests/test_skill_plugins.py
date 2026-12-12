@@ -1,9 +1,11 @@
 import json
 import os
+import re
 import shutil
 import subprocess
 
 import pytest
+import yaml
 
 from agent import DAGI_ROOT
 from agent.skills import SkillLoader
@@ -100,9 +102,42 @@ def test_shared_wiki_writer_and_independent_learning(checkout):
     assert "hands off to q-me" not in tool.run("enter-workflow")
 
 
-def test_protocol_claim_rejects_competing_and_stale_writers(tmp_path):
+def test_fr_references_are_self_contained_and_role_specific(checkout):
+    repo, root = checkout
+    package = repo / "plugins" / NAME
+    refs = package / "references"
+    conventions = (refs / "FR-CONVENTIONS.md").read_text(encoding="utf-8").strip()
+    template = (refs / "FR-TEMPLATE.md").read_text(encoding="utf-8").strip()
+    set_enabled(repo, NAME, True)
+    tool = SkillTool([root], repo, cwd=repo / "other-project")
+    for name in ("plan-features", "implement-fr", "make-pr", "review-pr", "explain"):
+        content = tool.run(name)
+        assert "PROTOCOL.md" not in content
+        assert content.count(conventions) == int(name != "explain")
+        assert content.count(template) == int(name in ("plan-features", "review-pr"))
+    (refs / "FR-CONVENTIONS.md").write_text("updated conventions")
+    assert "updated conventions" in tool.run("implement-fr")
+    (refs / "FR-TEMPLATE.md").unlink()
+    skills, errors = SkillLoader().load_all_with_errors([root], repo)
+    assert errors and "FR-TEMPLATE.md" in str(errors)
+    assert all(s.source == "builtin" for s in skills)
+
+
+def test_fr_template_contract():
+    template = (PACKAGE / "references/FR-TEMPLATE.md").read_text(encoding="utf-8")
+    _, metadata, body = template.split("---", 2)
+    assert yaml.safe_load(metadata).keys() == {
+        "id", "title", "created", "status", "depends_on", "design", "parent", "target_pr"
+    }
+    assert re.findall(r"^## (.+)$", body, re.M) == [
+        "Description", "Acceptance criteria", "Required tests", "Implementation", "Review"
+    ]
+    assert "screenshot" in body.lower() and "Blocker" in body
+
+
+def test_conventions_claim_rejects_competing_and_stale_writers(tmp_path):
     """Run the documented push against a local bare remote, including a takeover."""
-    protocol = (DAGI_ROOT / "wiki/requests/PROTOCOL.md").read_text(encoding="utf-8")
+    protocol = (PACKAGE / "references/FR-CONVENTIONS.md").read_text(encoding="utf-8")
     command = "git push --force-with-lease=refs/heads/fr/FR-NNNN:EXPECTED origin HEAD:refs/heads/fr/FR-NNNN"
     assert command in protocol.splitlines()
     branch = "fr/FR-0001"
@@ -215,10 +250,11 @@ def test_reload_reconciles_added_and_removed_skills(checkout):
     assert not errors and "extra" not in {s.name for s in skills}
 
 
-def test_reject_redirected_skill_before_reading_it(checkout):
+@pytest.mark.parametrize("folder", ["skills/make-pr", "references"])
+def test_reject_redirected_skill_before_reading_it(checkout, folder):
     repo, _ = checkout
     target = repo / "private"
-    skill = repo / "plugins" / NAME / "skills/make-pr"
+    skill = repo / "plugins" / NAME / folder
     skill.rename(target)
     if os.name == "nt":
         import _winapi

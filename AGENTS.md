@@ -17,8 +17,11 @@ See the [RPA scripts design](wiki/design/rpa-scripts.md).
 
 ## Rules
 
-- Feature requests follow [protocol v4](wiki/requests/PROTOCOL.md). Only an independent
-  reviewer may merge verified async work autonomously. Ask before merging direct work.
+- Feature requests use Dagi Workflow's [conventions](plugins/dagi-workflow/references/FR-CONVENTIONS.md)
+  and [template](plugins/dagi-workflow/references/FR-TEMPLATE.md). Follow the bundled
+  planning, implementation, PR and review skills. Use `origin/main` and include the FR
+  ID in implementation commits. Only an independent reviewer may squash-merge verified
+  async work autonomously. Ask before merging direct work.
 - Knowledge goes to `wiki/` by type: `design/`, `decisions/`, `notes/` (facts, errors + fixes,
   gotchas), `todo/`; `requests/` holds feature requests; `tasks/` keeps older specs and plans.
 - ESC / pause only pauses the targeted agent: no board posts, wake-ups, closes or cascades;
@@ -52,6 +55,8 @@ See the [RPA scripts design](wiki/design/rpa-scripts.md).
   scripts and installs (`DEFAULT_PYTHON_ENV`); never create another env or install into `base`.
 - Install missing groups from the repo root: `python -m pip install -r requirements-core.txt`; add
   `-r requirements-gui.txt`, `-r requirements-tui.txt` or `-r requirements-tools.txt` as needed.
+- For FRs, block if the designated environment is unavailable. Record necessary installs
+  in Implementation. Keep shared verification commands portable across PowerShell and bash.
 - Tests (default Verify for feature requests): `python -u -m pytest -q -p no:pytest-qt` with the
   `dagi` env's interpreter (`<env path>\python.exe`, e.g. `C:\Users\alexr\miniconda3\envs\dagi\python.exe` or
   `C:\Users\alexr\anaconda3\envs\dagi\python.exe`). GUI suite

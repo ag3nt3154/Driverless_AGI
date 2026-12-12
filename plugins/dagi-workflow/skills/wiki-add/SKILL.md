@@ -10,7 +10,7 @@ out of repositories. If the destination is unclear, ask before writing.
 
 Use design/ for agreed designs with implementation plans and required tests,
 decisions/ for choices and trade-offs, notes/ for insights or errors with cause
-and fix, and todo/ for future work. Follow the project protocol for feature requests.
+and fix, and todo/ for future work. Use plan-features for feature requests.
 
 Use a short kebab-case filename and valid YAML frontmatter with title, description,
 specific searchable tags and updated (YYYY-MM-DD). Add relative links to related

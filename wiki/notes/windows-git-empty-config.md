@@ -23,5 +23,5 @@ The Git tests passed when run alone.
 ## Fix
 
 Use `monkeypatch.setenv` for individual test keys. When exercising the
-[workflow claim protocol](../requests/PROTOCOL.md), pass `env=os.environ.copy()`
+[workflow claims](../../plugins/dagi-workflow/references/FR-CONVENTIONS.md), pass `env=os.environ.copy()`
 to preserve empty settings. Recheck with the configuration tests before Git tests.

@@ -12,7 +12,7 @@ standalone copy has the same name, for example `/dagi-workflow:enter-workflow` i
 | q-me | Help me reason through coroutine scheduling one question at a time. |
 | wiki-add | Save this decision and link it to the existing design. |
 | plan-features | Publish the agreed offline search design as feature requests. |
-| implement-fr | Take the next eligible request under the project protocol. |
+| implement-fr | Take the next eligible request, prioritizing corrections on open PRs. |
 | make-pr | Prepare a draft PR description from this branch without posting it. |
 | review-pr | Review this PR and report risks without merging. |
 
@@ -20,8 +20,8 @@ For substantial work, agree on the design and required tests, record them with
 wiki-add and choose direct delivery or FRs. Direct work needs approval before a
 feature branch is merged. Every bug fix starts with a failing regression test.
 
-In this repo, [protocol v4](../../wiki/requests/PROTOCOL.md) lets independent reviewers
-merge verified async work autonomously. Minor corrections become follow-ups on the
+Independent reviewers squash-merge verified async work by default.
+Minor corrections become follow-ups on the
 open PR branch. Ask for review only to prevent changes. The skills guide agents.
 They do not launch workers, poll GitHub or schedule reviews on their own.
 
@@ -30,7 +30,12 @@ separately for guided practice. In Claude Code use
 `/dagi-workflow:explain` or `/dagi-workflow:q-me`. In Codex select the skill under
 Dagi Workflow. Standalone copies have independent update histories.
 
-FR operations use the target project's wiki/requests/PROTOCOL.md and FR-TEMPLATE.md.
+The plugin ships [coordination rules](references/FR-CONVENTIONS.md) and the
+[request template](references/FR-TEMPLATE.md). Keep local adjustments, setup and test
+commands in AGENTS.md or CLAUDE.md. No project copy of either reference is required.
+New requests use names such as `wiki/requests/FR-0012-csv-export.md`. Existing
+ID-only files remain valid. The frontmatter ID identifies the request.
+
 Ordinary changes and PRs work independently of the queue. Installation grants no Git
 permissions. Use a trusted source and review updates before enabling them.
 

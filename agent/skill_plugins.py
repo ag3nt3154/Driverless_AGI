@@ -8,6 +8,7 @@ from pathlib import Path
 from agent import DAGI_ROOT
 
 _NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+_REFERENCE = re.compile(r"\]\(\.\./\.\./references/([A-Za-z0-9][A-Za-z0-9_.-]*\.md)\)")
 
 
 def _markers(repo: Path) -> Path:
@@ -34,6 +35,7 @@ def _package(repo: Path, name: str):
         raise ValueError(f"Missing version in {package}/plugin.json")
     loader = SkillLoader()
     skills = {}
+    references = {}
     for directory in sorted(checked(package / "skills").iterdir()):
         if not directory.is_dir():
             continue
@@ -43,6 +45,15 @@ def _package(repo: Path, name: str):
             raise ValueError(f"{path}: {error or 'expected description and instructions'}")
         if not _NAME.fullmatch(skill.name) or skill.name != directory.name:
             raise ValueError(f"{path}: skill name must match its kebab-case directory")
+        # Dagi passes instructions without the SKILL.md location. Include only
+        # directly linked package references, once each, without recursive expansion.
+        for filename in dict.fromkeys(_REFERENCE.findall(skill.content)):
+            if filename not in references:
+                ref = checked(package / "references" / filename)
+                references[filename] = ref.read_text(encoding="utf-8").strip()
+                if not references[filename]:
+                    raise ValueError(f"Empty plugin reference: {ref}")
+            skill.content += f"\n\n## {filename}\n\n{references[filename]}"
         skills[skill.name] = skill
     if not skills:
         raise ValueError(f"No skills found in {package}")

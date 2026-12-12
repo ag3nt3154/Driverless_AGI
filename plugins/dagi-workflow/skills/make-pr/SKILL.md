@@ -1,21 +1,20 @@
 ---
 name: make-pr
-description: "Prepare or open a pull request for an existing branch or feature request, including verification evidence."
+description: "Prepare or open a pull request for a branch or update a feature request PR."
 ---
 
-Read project instructions. Identify the remote, base, head and any existing PR for the same
-head. Inspect status, commits and the full base-to-head diff. Exclude unrelated work and secrets.
-Stop for an ambiguous base, a shared branch rewrite or an empty diff.
+Check the remote, base, head, commits and full diff. Exclude secrets and unrelated
+changes. Stop on an ambiguous base, shared branch rewrite or empty diff. Follow
+AGENTS.md or CLAUDE.md. For ordinary work summarize behavior, tests and risks.
+Default to draft unless instructed otherwise.
 
-For FRs follow wiki/requests/PROTOCOL.md for branch ownership, verification, handoff
-and PR state. Follow-ups update the parent PR. Include status, decisions, deviations,
-redacted verification evidence and open questions. Flag missing or failed checks as
-unverified and keep blocked work in draft.
+For FRs read the bundled [FR conventions](../../references/FR-CONVENTIONS.md) relative to
+this skill. Respect the branch lease and handoff. Reuse the parent PR for all
+follow-ups. Target the default branch. Include the parent ID and title, summary,
+decisions, deviations, verification results, links to redacted evidence and open
+questions. Keep blocked work in draft. Mark failed or missing checks unverified
+in the title. Request independent review when all corrections are complete.
 
-For ordinary changes explain the user-visible behavior, test results and remaining
-risks. Default to draft unless instructed otherwise.
-
-If authorized to publish, push only the intended branch and use the available GitHub integration
-or gh pr create. Reuse an existing PR instead of duplicating it. If publication is unavailable
-or the user requested preparation only, provide the title, body, branch and compare URL when
-known. State what remains unpublished. Verify any returned PR URL and base. Never merge here.
+Publish only when authorized. Verify the resulting URL and base. If preparing
+only or unable to publish, provide the branch, title, body and known compare URL.
+State what remains unpublished. Never merge here.
