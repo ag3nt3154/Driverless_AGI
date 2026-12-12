@@ -2,7 +2,7 @@
 title: 'RPA scripts: explore a UI, then generate a standalone parameterized Python script'
 description: 'Design 2026-11-30: rpa_record traces computer_use_* exploration; a deterministic generator writes a standalone script.py (typed run() + argparse) with an inline helper block (locator ladder, ambiguity halt, confirm gate, env secrets, desktop lock, halt evidence). Replaces workflow.yaml + interpreter; no approval step; repair = model-proposed unified diff.'
 tags: [rpa, computer-use, script.py, generator, locator-ladder, rpa_record, rpa_save, rpa_run, rpa_patch, rpa_repair, migrate, standalone]
-updated: 2026-11-30
+updated: 2026-12-12
 ---
 # RPA scripts
 
@@ -113,6 +113,33 @@ generator back end (params → args, secrets → env, `for_each` → loop, `if_p
 `confirm:` → `sensitive=True`), keeps the YAML as `workflow.yaml.bak`. After that, the YAML
 schema, interpreter, YAML compiler/cleanup, YAML repair ops, approval store and `rpa_approve`
 are removed; the GUI Workflows view lists scripts (Run / Repair / Open folder).
+
+## Implementation details from FR-0002 through FR-0008
+
+- The generated script owns the desktop lock during execution. Dagi releases its lock before
+  launch. Firefox uses DAGI_RPA_FIREFOX_PROFILE or a temporary profile. Ctx.close cleans up
+  resources and close_window acts on the UI. A sensitive resolved name also triggers confirmation.
+  Unexpected run exceptions halt with evidence (exit 2). Dagi reads opened windows from the
+  final JSON result and can adopt windows. Browser tabs are informational.
+- Generation maps parameter names to act numbers (one or many), types and optional defaults.
+  Missing defaults require arguments. Secrets map environment names to acts. Literal secrets
+  in output cause refusal. Checks containing parameter or secret values are skipped. Launched
+  roots retain their variable and other roots are reacquired on switches. Recorded value_equals
+  uses wait_text, a weaker check than the exact comparison used in migration.
+- Checks inspect locator dictionaries throughout the body, flag dynamic locators, restrict
+  imports and calls, and check generated helpers against templates on run. Runtime args must
+  be run parameters. Patch hunks require exact, unambiguous context. Approval shows the
+  recomputed diff and requires an interactive frontend. Observed ladders enter provenance in
+  full. Repair reads the latest halt file by timestamp so standalone failures count.
+- Migration retains a minimal YAML reader in scriptgen. Use --force to regenerate from backup.
+  Bulk migration continues past refusals. Exit codes are 0 for success or already converted,
+  1 for refusal and 3 for invalid usage. Unsupported templates, ambiguous launch semantics,
+  invalid identifiers and malformed expectations are reported per workflow.
+- Migrated retries repeat act and expectation together, including driver halts. Continue can
+  skip denial but root lookup stays outside. Ambiguous windows halt. Text checks search names
+  and values. Exact value checks poll the step locator. Dates use UTC, secrets resolve before
+  the first step, list defaults become newline-separated text and confirmations repeat each run.
+  Unused action values and target images are dropped. Secure fields require secret values.
 
 ## Requests
 
