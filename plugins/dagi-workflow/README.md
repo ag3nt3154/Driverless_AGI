@@ -8,18 +8,25 @@ standalone copy has the same name, for example `/dagi-workflow:enter-workflow` i
 | Skill | Example request |
 | --- | --- |
 | enter-workflow | Decide how to handle this change in the current repository. |
-| explain | Teach me how the event loop schedules coroutines, then check my understanding. |
+| explain | Explain coroutine scheduling and show me how the event loop works. |
 | q-me | Help me reason through coroutine scheduling one question at a time. |
-| plan-features | Draft feature requests for offline search and show dependencies. |
+| wiki-add | Save this decision and link it to the existing design. |
+| plan-features | Publish the agreed offline search design as feature requests. |
 | implement-fr | Take the next eligible request under the project protocol. |
 | make-pr | Prepare a draft PR description from this branch without posting it. |
 | review-pr | Review this PR and report risks without merging. |
 
-For interactive work, use enter-workflow for direct changes and either teaching skill
-for learning. For asynchronous work, plan-features prepares requests and implement-fr
-takes eligible work through PR preparation. Review remains a separate decision.
+For substantial work, agree on the design and required tests, record them with
+wiki-add and choose direct delivery or FRs. Direct work needs approval before a
+feature branch is merged. Every bug fix starts with a failing regression test.
 
-The plugin updates explain and q-me together. In Claude Code use
+In this repo, [protocol v4](../../wiki/requests/PROTOCOL.md) lets independent reviewers
+merge verified async work autonomously. Minor corrections become follow-ups on the
+open PR branch. Ask for review only to prevent changes. The skills guide agents.
+They do not launch workers, poll GitHub or schedule reviews on their own.
+
+Use explain for direct STE explanations and HTML views of complex topics. Use q-me
+separately for guided practice. In Claude Code use
 `/dagi-workflow:explain` or `/dagi-workflow:q-me`. In Codex select the skill under
 Dagi Workflow. Standalone copies have independent update histories.
 
@@ -37,7 +44,8 @@ python -m agent.skill_plugins list
 ~~~
 
 Dagi reads the package directly for all sessions launched from this installation. The
-plugin overrides the bundled enter-workflow and explain. A different project's .dagi/skills wins.
+plugin overrides bundled skills with matching names, including enter-workflow,
+explain and wiki-add. A different project's .dagi/skills wins.
 Use `python -m agent.skill_plugins uninstall dagi-workflow` to restore built-in behavior.
 
 ~~~sh

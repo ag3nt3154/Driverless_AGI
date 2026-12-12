@@ -1,27 +1,27 @@
 ---
 name: enter-workflow
-description: "Start a task, classify work, or route requests for planning, implementation, PR creation and review."
+description: "Start work, discuss a design, or choose direct implementation or feature requests."
 ---
 
-Read the project's instructions. Search wiki tags for relevant topics, then follow links
-between entries to find decisions, open requests and known failures. Use full-text search
-when tags and links leave gaps. Check the working tree and preserve unrelated changes.
-Follow the user's scope and the host's permission rules throughout.
+Use judgment. Respect the user's scope, project instructions and existing changes.
+Search wiki tags and follow links to relevant decisions, requests and known failures.
+Use full-text search to fill gaps. Prefer siblings from this package (for example
+`dagi-workflow:wiki-add` on namespaced hosts or `wiki-add` in Dagi).
 
-Choose the most specific route. Load siblings from this package using the host's registered
-name (for example dagi-workflow:plan-features in a namespaced host or plan-features in Dagi).
-Do not restart intake when a sibling takes over.
+- Answer questions directly. Use explain for teaching and q-me only on request.
+- For an existing task use implement-fr, make-pr or review-pr as appropriate.
+- Handle straightforward changes directly. Commit on the current branch.
+- For substantial work, investigate and discuss design decisions, trade-offs and
+  required tests with the user. Use wiki-add to record the agreed design, implementation
+  plan and tests together. Honor an earlier choice, otherwise ask whether to implement
+  here or create FRs with plan-features.
 
-- Guided discovery or Socratic questioning: use q-me, one question at a time.
-- Teach a topic or walk through a concept: use explain. It hands off to q-me for verification.
-- Short factual questions and investigation: answer from evidence without changing the project.
-- Explicit FR ID for implementation or "next request": use implement-fr.
-- Create a PR from existing work: use make-pr. Review an existing PR: use review-pr.
-- Plan a feature or create requests: use plan-features. For substantial work in a repo with
-  wiki/requests/PROTOCOL.md, prefer this route unless the user requests direct implementation.
-- Direct work: state assumptions, resolve material ambiguity, read callers and tests, reproduce
-  defects first, make the smallest coherent change and run relevant checks. For larger changes
-  agree on the design before risky work. Follow project branch and commit conventions.
+For substantial direct work, create a feature branch and ask before merging. Implement
+autonomously until a new design decision needs discussion. Run agreed tests first
+and confirm the expected failures. Every bug fix, however small, requires a failing
+regression test that reproduces the bug before the fix. Raise any blocker. Choose
+additional tests and independent review as warranted.
 
-At close, record durable project decisions where requested. Report what changed, verification
-and unresolved risks. Distinguish local changes from published work.
+Verify the outcome. Reconcile the design and use wiki-add for durable lessons. Update
+AGENTS.md or CLAUDE.md only for standing changes. Commit the intended changes and
+report results, checks, remaining issues and any merge decision.

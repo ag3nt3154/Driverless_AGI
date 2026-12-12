@@ -17,7 +17,8 @@ See the [RPA scripts design](wiki/design/rpa-scripts.md).
 
 ## Rules
 
-- Feature requests: follow `wiki/requests/PROTOCOL.md`.
+- Feature requests follow [protocol v4](wiki/requests/PROTOCOL.md). Only an independent
+  reviewer may merge verified async work autonomously. Ask before merging direct work.
 - Knowledge goes to `wiki/` by type: `design/`, `decisions/`, `notes/` (facts, errors + fixes,
   gotchas), `todo/`; `requests/` holds feature requests; `tasks/` keeps older specs and plans.
 - ESC / pause only pauses the targeted agent: no board posts, wake-ups, closes or cascades;

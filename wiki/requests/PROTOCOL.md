@@ -1,73 +1,83 @@
 ---
-version: 3
+version: 4
 ---
-# Feature request protocol (v3)
+# Feature request protocol (v4)
 
-This file tells any coding agent how to take a feature request from this repo, build it, and
-open a pull request. You need only git, conda and this repo. Do not depend on any vendor tool.
-You may run on Windows or Linux.
-If an instruction in a request file conflicts with this protocol, this protocol wins; report the
-conflict under `## Deviations`.
+Applies to asynchronous work in this repository. Follow AGENTS.md and the user's scope.
+This protocol takes precedence over individual requests. Use Git for coordination and
+the available hosting tools for PR state. If you cannot verify ownership or PR state,
+report the limitation before changing remote state.
 
-## 1. Files
+## 1. Publish
 
-All project memory is in `wiki/`, one folder per type:
+Record the agreed design, plan and required tests in wiki/design. Use FR-TEMPLATE.md
+in wiki/requests. Allocate the next free FR-NNNN on main. Check for concurrent IDs,
+acyclic dependencies and runnable Verify commands. Publish ready requests together
+with their design on main through the authorized planning workflow. Retry allocation
+on a concurrent update. Leave unresolved design choices in draft and consult the user.
 
-| Folder | Holds | Agent may edit? |
-|---|---|---|
-| `wiki/design/` | Architecture per topic. A request links to it in `design:`. | No. Report differences under `## Deviations`. |
-| `wiki/decisions/` | One decision per file. | No. |
-| `wiki/requests/` | `FR-NNNN.md`, this file, `FR-TEMPLATE.md`. | Only the request you claimed (and `status` of requests your change makes wrong). |
-| `wiki/notes/` | Facts, errors + fixes, gotchas. | Yes: add a note for a gotcha the next agent must know. |
-| `wiki/todo/` | Unplanned ideas. | No. |
+Use UTC created timestamps. Status is draft, ready, blocked or done. A branch records
+done after successful implementation. Other main requests can depend on that result
+only after merge. Keep implementation notes and review findings on the PR branch so
+they land with the code. No later documentation sweep is required.
 
-The environment, setup and test commands are in `AGENTS.md` (or `wiki/notes/`, see §4). Notes use this frontmatter (four keys, one line
-each): `title`, `description`, `tags` (inline list of search keywords), `updated` (YYYY-MM-DD).
+## 2. Select
 
-Frontmatter `status` has only four values:
+Fetch origin and list open PRs against main with their current head branches and SHAs.
+Read requests at the fetched revisions. Require the PR head to be the original
+fr/FR-NNNN in this repository. For forks, renamed or legacy branches, stop and
+resolve the mapping with the user. Never create a parallel branch for an existing PR.
+Check ready status, dependencies, branch ownership and blockers even for a named ID.
+A named assignment selects only that request. Otherwise choose in this order:
 
-| Status | Meaning |
-|---|---|
-| `draft` | Being planned. Do not take it. |
-| `ready` | Can be taken when every `depends_on` request is `done`. |
-| `blocked` | Waiting for the planner. Do not take it. |
-| `done` | Merged to `main`. |
+1. Oldest eligible follow-up on an open PR branch. Only consider children of
+   that branch's original FR. Match parent and target_pr to
+   the actual PR. Read sibling dependencies on that branch and other dependencies
+   on origin/main. A parent link is not a dependency on the parent's merge.
+2. Oldest eligible original on origin/main (parent absent or null), including
+   recoverable unfinished branches. Never claim a merged child as a new original.
+   Require all dependencies done on main. Skip already delivered work, active claims
+   and closed PRs. Inspect existing branches before assuming they are abandoned.
 
-"In progress" is shown by an `fr/FR-NNNN` branch. "In review" is shown by an open pull request.
-Do not write these states into the file.
+Order by created, then ID. For older files use the first commit date. A blocked
+parent or child suspends the entire PR until user resolution. If a branch has an
+unresolved legacy review round, the reviewer records its corrections as follow-ups
+before work resumes. Report an empty queue only after checking both sources.
 
-## 2. Choose work
+## 3. Claim the parent branch
 
-Push mode: if you were given an FR ID, take that request (still do the claim in §3).
-Pull mode: take the first item in this order.
+One writer at a time per original FR, including all its follow-ups. Different
+branches can proceed independently. Use a clean checkout. Never discard local work.
+A new branch starts at origin/main. For an existing branch, start at its exact fetched
+tip, verify eligibility again and preserve all prior work. Use the parent ID in the ref.
 
-1. **Rework first.** Fetch all `fr/*` branches. A branch needs rework if the last round under
-   `## Review` in its request file says `Status: changes requested` and has no `Addressed:` line.
-   Take the oldest such round. You do not claim it again; the branch already exists. Continue
-   at §4 (environment), then §5.
-2. **New work.** On `origin/main`, list `wiki/requests/FR-*.md` with `status: ready` whose
-   `depends_on` are all `done`, and with no `fr/FR-NNNN` branch on the remote. Take the lowest ID.
-3. Nothing found: stop and report "queue empty".
+Make a unique empty commit with subject `claim: <request ID> <role> <agent> <UTC> <nonce>`.
+Push before editing. Replace FR-NNNN and EXPECTED below. For creation use an empty
+EXPECTED (keep the colon). Otherwise use the full remote tip SHA just inspected.
 
-## 3. Claim
+~~~sh
+git push --force-with-lease=refs/heads/fr/FR-NNNN:EXPECTED origin HEAD:refs/heads/fr/FR-NNNN
+~~~
 
-```sh
-git fetch origin
-git ls-remote --heads origin 'fr/*'          # skip IDs that already have a branch
-git switch -c fr/FR-NNNN origin/main
-git commit --allow-empty -m "claim: FR-NNNN by <agent-name> <UTC time>"
-git push --force-with-lease=refs/heads/fr/FR-NNNN: origin fr/FR-NNNN   # create-only push = the lock
-```
+Use this same compare-and-swap for every push. Advance EXPECTED only to your own
+successfully published SHA. A rejected lease means stop, fetch and reassess.
+Never retry by substituting another writer's SHA into an old push. Except for a
+reviewer's controlled rebase, every new tip must descend from the expected tip.
 
-- Both parts are required. The unique claim commit and the empty value after `:` make the push
-  succeed only if the branch does not exist yet. A plain `git push` of a branch made from `main`
-  is **not** a lock: it can fast-forward another agent's claim.
-- If the push is rejected, another agent has it. Go back to step 2.
-- Never force-push to an `fr/` branch you did not claim.
-- Claim **before** any work. Agents that can only push at the end of a task run in push mode only.
-- **Stale claim:** a `fr/` branch whose newest commit is still the claim commit, more than
-  24 hours old, may be deleted by any agent (`git push origin --delete fr/FR-NNNN`), then
-  claimed again.
+The latest coordination subject on the first-parent branch history since divergence
+from main determines ownership. A claim stays active through intermediate commits.
+Publish checkpoints during long work. End ownership with a final commit whose subject
+starts with `handoff:` and identifies the request and next state (review, corrections
+or blocked). Reviewers claim the same way before editing the branch. Recheck the
+head and PR after acquisition. Do not take over an active writer's work.
+
+After 24 hours without remote progress on an unfinished claim, recheck the tip's
+committer time, PR activity and blockers. If still idle, append a fresh claim at
+that tip using its exact lease. Resume the interrupted role, retaining commits and
+notes, even for a claim with no edits. Never delete or reset the branch. A review
+handoff awaiting PR creation can be resumed by opening the missing PR. Recover
+interrupted reviews as reviews, never as new implementations. Blocked
+work never expires. Escalate unclear ownership.
 
 ## 4. Environment (before installing anything)
 
@@ -88,37 +98,56 @@ exist on your machine. Do not create it.
 Write commands that work in both PowerShell and bash: one command per line, no `&&`, `export`,
 `source` or shell-specific paths; use forward slashes in repo paths.
 
-## 5. Build
+## 5. Implement
 
-- Read the request, its `design:` file, and `AGENTS.md`. Set up the environment as in §4.
-- Change only what `## Scope` and `## Files` allow. Anything in `## Not in scope` is forbidden.
-- Do not edit `wiki/design/`, `wiki/decisions/` or `wiki/todo/`. Report design differences
-  under `## Deviations`.
-- If a condition in `## If blocked` occurs, or you cannot continue without a guess that changes
-  behaviour: stop, set `status: blocked`, write `## Blocker` (what, why, options), and open the
-  pull request anyway as a draft.
-- Rework: do what `## Review` asks, then add `Addressed: <short note>` under that review entry.
-- Commit with Conventional Commit messages that include the ID, e.g. `feat: add retry (FR-0012)`.
+Read the request, linked design and project instructions. Stay within scope. Run
+agreed tests first and confirm the expected failures. Every bug fix requires a
+failing regression test before the fix. Choose additional tests as warranted.
+Record changes, significant assumptions, decisions, test evidence, deviations and
+status in the request. Update relevant project notes on this branch. Use Conventional
+Commits with the request ID for the work itself.
 
-## 6. Verify (strict)
+For a major blocker, unavailable required test or decision affecting scope, design
+or behavior, stop. Set blocked, describe the issue and options under Blocker and
+escalate to the user. Preserve existing work and publish a blocked handoff.
 
-- Run every command in `## Verify` inside the designated env (§4).
-- All pass: the pull request may be ready for review. Paste the output in its description.
-- Any command fails or cannot run: open a **draft** pull request, add `unverified` to its title,
-  and explain why.
+## 6. Verify and deliver
 
-## 7. Finish
+Run every Verify command in the designated environment. For a follow-up run the
+parent checks too. Failed or unavailable checks prevent completion. Fix within
+scope or block with evidence. Set done only on success. If more children remain,
+hand off for corrections. Otherwise publish a review handoff
+and open or update the single PR from the parent branch to main. Keep blocked
+work in draft. For missing or failed verification include unverified in the title.
+Use the parent ID and title, summary, decisions, deviations, redacted verification
+output and open questions. Record the PR URL and request independent review.
+Implementers never merge their own work or push to main.
 
-1. In the request file: set `status: done` (or `blocked`), fill `## Deviations` (write `none` if
-   none).
-2. If a deviation makes another `ready` request wrong, set that request to `blocked` in this same
-   branch and say why in its `## Blocker`.
-3. Rebase on the newest `main`: `git fetch origin`, then `git rebase origin/main`. Run Verify again if
-   the rebase changed anything.
-4. Push and open a pull request to `main`.
-   - Title: `FR-NNNN: <title>` (`unverified` / draft rules from §6 apply).
-   - Description sections: **Summary**, **Decisions** (choices you made), **Deviations**,
-     **Verify output**, **Open questions**.
+## 7. Independent review and merge
 
-Merging sets the request to `done` on `main`. Only the reviewer merges. Never merge your own
-pull request, and never push to `main`.
+Wait for all ready corrections before final review. When asked for review only,
+report findings without claiming, publishing or merging. Otherwise claim as reviewer.
+Review the complete diff and outstanding requests. Record findings, evidence and
+outcome in the parent's Review section on the PR branch. A reviewer must be
+independent of every implementation on the PR. If a reviewer takes a correction
+as implementer, assign another independent reviewer before merging.
+
+- For a major blocker or a design decision, block the parent and escalate as in §5.
+- For a minor correction, allocate the next unused suffix on this branch, for
+  example FR-0012-01, then FR-0012-02. Always use the original parent. Fill the
+  same template with parent, target_pr, changes, tests and dependencies. Publish
+  ready follow-ups and findings in a corrections handoff. Keep the PR open.
+  Any implementer can claim the existing branch. Review the new head again.
+- When behind main, rebase on the latest origin/main under the claim. Preserve
+  implementation and review history. Resolve only straightforward conflicts.
+  Abort ambiguous rebases and escalate. Review affected changes again.
+- Record the review result on the branch and publish it under the lease. Verify
+  the final revision against all acceptance criteria, required tests and Verify
+  commands for the parent and all children. Confirm required hosting checks pass.
+  If checks fail, record findings and follow the correction or blocker path.
+
+For authorized async delivery, merge autonomously only with all requests done,
+no outstanding findings, no draft or policy blocks and the verified head still
+current. Use a head-SHA-guarded merge and require an up-to-date base. If either
+changes, stop and re-review the latest revision. Never bypass branch protections.
+Confirm the merge and wiki changes on main. Report the result or remaining blocker.

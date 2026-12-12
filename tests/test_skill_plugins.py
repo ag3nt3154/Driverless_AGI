@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import subprocess
 
 import pytest
 
@@ -31,7 +32,7 @@ def test_native_catalogs_share_one_version_and_skill_tree():
     assert portable["extensions"]["com.openai"]["interface"]["displayName"] == native["displayName"]
     assert {p.name for p in (PACKAGE / "skills").iterdir()} == {
         "enter-workflow", "plan-features", "implement-fr", "make-pr", "review-pr",
-        "explain", "q-me",
+        "explain", "q-me", "wiki-add",
     }
 
 
@@ -52,7 +53,7 @@ def test_install_pull_reload_and_remove(checkout):
     set_enabled(repo, NAME, True)
     set_enabled(repo, NAME, True)
     skills, errors = SkillLoader().load_all_with_errors(roots, repo)
-    assert not errors and len(skills) == 7
+    assert not errors and len(skills) == 8
     assert all(s.source == "plugin:dagi-workflow" for s in skills)
     folder = repo / "plugins" / NAME / "skills" / "enter-workflow"
     (folder / "SKILL.md").write_text("---\nname: enter-workflow\ndescription: Edited\n---\nnew instructions")
@@ -73,8 +74,10 @@ def test_teaching_skills_follow_plugin_updates_and_restore_builtin(checkout):
     (root / "explain/SKILL.md").write_text("legacy lesson")
     tool = SkillTool([root], repo)
     set_enabled(repo, NAME, True)
-    assert "dagi-workflow:q-me" in tool.run("explain")
-    assert "Socratic" in tool.run("q-me")
+    lesson = tool.run("explain")
+    assert "ASD-STE100" in lesson and "HTML" in lesson
+    assert "q-me" not in lesson
+    assert "one question at a time" in tool.run("q-me")
     for name in ("explain", "q-me"):
         path = repo / "plugins" / NAME / "skills" / name / "SKILL.md"
         with path.open("a", encoding="utf-8") as f:
@@ -83,6 +86,83 @@ def test_teaching_skills_follow_plugin_updates_and_restore_builtin(checkout):
     set_enabled(repo, NAME, False)
     assert tool.run("explain").endswith("legacy lesson")
     assert "not found" in tool.run("q-me")
+
+
+def test_shared_wiki_writer_and_independent_learning(checkout):
+    repo, root = checkout
+    set_enabled(repo, NAME, True)
+    tool = SkillTool([root], repo)
+    for name in ("explain", "q-me", "enter-workflow", "plan-features"):
+        instructions = tool.run(name)
+        assert "wiki-add" in instructions and "memory-add" not in instructions
+    writer = tool.run("wiki-add")
+    assert "tags" in writer and "links" in writer
+    assert "hands off to q-me" not in tool.run("enter-workflow")
+
+
+def test_protocol_claim_rejects_competing_and_stale_writers(tmp_path):
+    """Run the documented push against a local bare remote, including a takeover."""
+    protocol = (DAGI_ROOT / "wiki/requests/PROTOCOL.md").read_text(encoding="utf-8")
+    command = "git push --force-with-lease=refs/heads/fr/FR-NNNN:EXPECTED origin HEAD:refs/heads/fr/FR-NNNN"
+    assert command in protocol.splitlines()
+    branch = "fr/FR-0001"
+
+    def git(*args, success=True):
+        # On Windows, restoring patch.dict(os.environ) can drop empty Git config
+        # values from the native environment while Python still has them.
+        result = subprocess.run(
+            ["git", *args], cwd=tmp_path, env=os.environ.copy(), text=True, capture_output=True
+        )
+        assert (result.returncode == 0) == success, result.stderr
+        return result.stdout.strip()
+
+    def publish(expected, success=True):
+        parts = command.replace("FR-NNNN", "FR-0001").replace("EXPECTED", expected).split()
+        git(*parts[1:], success=success)
+
+    git("init", "-b", "main")
+    git("init", "--bare", "remote.git")
+    git("remote", "add", "origin", str(tmp_path / "remote.git"))
+    git("config", "user.email", "test@example.com")
+    git("config", "user.name", "Test")
+    git("config", "commit.gpgsign", "false")
+    git("commit", "--allow-empty", "-m", "base")
+    base = git("rev-parse", "HEAD")
+    git("commit", "--allow-empty", "-m", "claim: first")
+    publish("")
+    first = git("rev-parse", "HEAD")
+    git("commit", "--allow-empty", "-m", "claim: competitor")
+    publish("", success=False)
+    git("switch", "--detach", first)
+    (tmp_path / "notes").write_text("partial progress")
+    git("add", "notes")
+    git("commit", "-m", "checkpoint")
+    publish(first)
+    checkpoint = git("rev-parse", "HEAD")
+    git("commit", "--allow-empty", "-m", "claim: recovery")
+    publish(checkpoint)
+    recovered = git("rev-parse", "HEAD")
+    git("commit", "--allow-empty", "-m", "stale writer")
+    publish(checkpoint, success=False)
+    assert git("ls-remote", "origin", f"refs/heads/{branch}").split()[0] == recovered
+    assert git("show", f"{recovered}:notes") == "partial progress"
+    git("merge-base", "--is-ancestor", base, recovered)
+
+    # Two different corrections must contend for the same PR head. A reviewer
+    # still holding the previous revision must not be able to publish approval.
+    git("switch", "--detach", recovered)
+    git("commit", "--allow-empty", "-m", "handoff: FR-0001 corrections")
+    publish(recovered)
+    handoff = git("rev-parse", "HEAD")
+    git("commit", "--allow-empty", "-m", "claim: FR-0001-01 worker-a")
+    publish(handoff)
+    owner = git("rev-parse", "HEAD")
+    git("switch", "--detach", handoff)
+    git("commit", "--allow-empty", "-m", "claim: FR-0001-02 worker-b")
+    publish(handoff, success=False)
+    git("commit", "--allow-empty", "-m", "review: stale approval")
+    publish(recovered, success=False)
+    assert git("ls-remote", "--heads", "origin").split() == [owner, f"refs/heads/{branch}"]
 
 
 def test_project_wins_and_invalid_names_cannot_escape(checkout):

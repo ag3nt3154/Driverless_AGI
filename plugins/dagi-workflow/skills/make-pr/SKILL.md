@@ -7,12 +7,13 @@ Read project instructions. Identify the remote, base, head and any existing PR f
 head. Inspect status, commits and the full base-to-head diff. Exclude unrelated work and secrets.
 Stop for an ambiguous base, a shared branch rewrite or an empty diff.
 
-For an FR read wiki/requests/PROTOCOL.md and the request. Apply its finish rules, including
-rebasing when required and rerunning Verify if the base changed. Confirm status and deviations
-on the branch. Use the required title and include Summary, Decisions, Deviations, Verify output
-and Open questions. Flag missing or failed checks as unverified and keep blocked work in draft.
-For ordinary changes explain the user-visible behavior, test results and remaining risks.
-Default to draft unless instructed otherwise. Redact credentials from evidence.
+For FRs follow wiki/requests/PROTOCOL.md for branch ownership, verification, handoff
+and PR state. Follow-ups update the parent PR. Include status, decisions, deviations,
+redacted verification evidence and open questions. Flag missing or failed checks as
+unverified and keep blocked work in draft.
+
+For ordinary changes explain the user-visible behavior, test results and remaining
+risks. Default to draft unless instructed otherwise.
 
 If authorized to publish, push only the intended branch and use the available GitHub integration
 or gh pr create. Reuse an existing PR instead of duplicating it. If publication is unavailable

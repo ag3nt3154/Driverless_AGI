@@ -13,7 +13,7 @@ Interactive work and asynchronous FR delivery share the same entry point. Releas
 the learning skills together from plugins/dagi-workflow/skills. Standalone personal
 copies remain separate.
 
-## Agreed workflow and implementation plan (pending implementation)
+## Workflow guidance in 1.0.2
 
 Keep skills short. Capture the user's preferences, decisions and hard requirements.
 Leave routine engineering choices to the model.
@@ -38,13 +38,10 @@ Verify the outcome. Reconcile the design with the implementation, record durable
 lessons and update AGENTS.md or CLAUDE.md only for standing changes. Report changes,
 verification, outstanding issues and any merge decision.
 
-Implement this guidance in enter-workflow. Consolidate the two wiki writers as
-`wiki-add`, retaining project-specific filing, existing-entry lookup and updates.
-Route teaching notes through the same helper. Check package discovery, sibling
-references and upgrades, then exercise a small bug fix, a substantial direct change
-and a request with a previously stated execution preference.
+The router owns this guidance. The single writer `wiki-add` handles project-specific
+filing, existing-entry lookup, updates and links, including selective learning notes.
 
-### Asynchronous delivery (agreed, pending implementation)
+### Asynchronous delivery
 
 Split agreed work by complexity, dependencies, reviewability and parallelism. Publish
 eligible FRs as ready immediately unless the split raises a new design decision.
@@ -68,11 +65,11 @@ acceptance criteria and required tests. Rebase a behind branch onto main, resolv
 straightforward conflicts, rerun required tests and review affected changes before
 merging. Escalate ambiguous conflicts. All branch documentation lands with the PR.
 
-Align the request protocol, template and planning, implementation and review skills
-before activation. Verify competing claims, stale recovery without losing progress,
-blocked work, follow-up priority and re-review after a changed head.
+The [protocol](../requests/PROTOCOL.md) and [template](../requests/FR-TEMPLATE.md)
+define queue state. One lease on the original branch protects claims, corrections
+and review writes. The skills provide instructions, with no background scheduler.
 
-### Learning (agreed, pending implementation)
+### Learning
 
 Keep the two skills independent. Start Socratic questioning only on request.
 
@@ -88,9 +85,15 @@ Keep the two skills independent. Start Socratic questioning only on request.
   reusable knowledge through `wiki-add`. Update existing notes when appropriate.
   Routine exchanges need no entry.
 
-Remove the handoff from the router, both skills and the old handoff test. Check a
-simple direct answer, a complex explanation with a working HTML view, a stalled
-Socratic exchange, an explicit request for the answer and selective note-taking.
+### Behavioral checks for live sessions
+
+- Compare a small bug fix and a substantial change with an explicit direct request.
+  Both require agreed tests first. Only the latter needs a feature branch.
+- Offer an older new request, a newer eligible follow-up and a blocked stale branch.
+  The follow-up wins. A changed PR head invalidates approval.
+- Check a direct answer and a complex explanation with a working HTML view.
+  Neither starts a quiz. In guided practice, stall and request the answer. Check that
+  the model corrects the misconception and saves only useful knowledge.
 
 ## Package and installation
 
@@ -122,6 +125,10 @@ and redirected paths also skip a package. Startup logs diagnostics and reload re
 them. A rejected package can expose a previously shadowed built-in skill.
 
 ## Verification
+
+The [Git claim test](../../tests/test_skill_plugins.py) uses a disposable local
+remote. It checks create-only claims, checkpoint recovery, competing follow-ups
+and rejection of stale writes. See [Windows Git test isolation](../notes/windows-git-empty-config.md).
 
 Run tests/test_skill_plugins.py with the designated interpreter. For native checks set
 CLAUDE_CONFIG_DIR and CODEX_HOME to separate temporary directories and work in a disposable

@@ -1,50 +1,52 @@
 ---
 id: FR-NNNN
 title: <short imperative title>
+created: <UTC ISO 8601 timestamp>
 status: draft
 depends_on: []
 design: wiki/design/<topic>.md
-swept: false
+parent: null
+target_pr: null
 ---
+<!-- For follow-ups use FR-NNNN-01 etc., the original parent ID and the open PR URL. -->
 ## Goal
-One or two sentences: what changes for the user or the system, and why.
+What should change for the user and why?
 
 ## Context
-What the implementer must know that is not in the design file. Links to code by path.
+Link the agreed design and relevant code. Include enough context for another agent.
 
 ## Scope
-- What to build.
+What to implement or correct.
 
 ## Not in scope
-- What not to touch, even if it looks related.
+What to leave alone.
 
 ## Files
-- `path/to/file` — create / modify / delete, and why.
+- Paths and intended changes.
 
 ## Acceptance
-- [ ] Checkable condition (behaviour, test that exists and passes).
+- [ ] Observable behavior.
+
+## Required tests
+List agreed tests and their expected initial failures. Reproduce bugs before fixing them.
 
 ## Verify
-<!-- Run inside the designated conda env (PROTOCOL §4). One command per line; must work in
-PowerShell and bash; exit code 0 = pass. -->
-```sh
-<commands that must all pass, in order>
-```
+<!-- One portable command per line in the designated environment. -->
+~~~sh
+<verification commands>
+~~~
 
 ## If blocked
-Stop and write `## Blocker` (do not guess) if:
-- <condition>
+Identify decisions that need the user.
+
+## Implementation
+<!-- Changes, decisions, assumptions and verification evidence. -->
 
 ## Deviations
-<!-- Implementer: differences from this request or the design, and why. Write "none" if none. -->
+<!-- Explain differences and why, or write none. -->
 
 ## Blocker
-<!-- Implementer: only if stuck. What, why, options. -->
+<!-- Issue, impact and options for the user. -->
 
 ## Review
-<!-- Reviewer: one entry per review round.
-### Round 1 — YYYY-MM-DD
-Status: changes requested
-- <feedback>
-Addressed: <implementer note>
--->
+<!-- Record each review with date, revision, evidence, findings, follow-up IDs and outcome. -->

@@ -1,19 +1,18 @@
 ---
 name: review-pr
-description: "Review a pull request or queue of FR branches, verify the change and recommend a disposition."
+description: "Independently verify PRs, file corrections and merge eligible asynchronous work."
 ---
 
-Read the repo rules, PR description, base and exact head revision, full diff and check results.
-For FRs compare the request, linked design, Verify commands, deviations and previous review
-rounds against wiki/requests/PROTOCOL.md. Use an isolated checkout when running checks would
-disturb other work. Inspect untrusted changes before executing code.
+Inspect the actual head, diff, design, acceptance criteria and required tests.
+Report concrete findings with evidence. Respect review-only requests. For ordinary
+PRs, ask before merging. Never approve or merge your own implementation.
 
-Report concrete findings in severity order with file, line, failing scenario and impact.
-Distinguish reproduced failures from gaps in verification. If none, say so and note residual
-risk. Give a recommendation per PR and wait for a decision.
+For asynchronous FRs follow wiki/requests/PROTOCOL.md. Record findings and outcome
+on the PR branch. Escalate major blockers and design decisions to the user. For
+minor corrections publish ready follow-up FRs on this branch with parent, target
+PR, required fixes and tests. Keep the PR open and review again after corrections.
 
-Only post feedback when authorized. For requested FR rework record a numbered Review round
-with actionable items and Status: changes requested per protocol. Leave the PR open.
-Merge only after explicit approval for that specific PR and a fresh check of head, base and
-required checks. Re-review a changed head. Never self-merge an implementation. Confirm the
-result on the base branch and report any remaining follow-up.
+Rebase a behind branch onto main. Resolve straightforward conflicts and escalate
+ambiguity. Rerun required checks and review affected changes. Merge autonomously
+only when the protocol permits it and the current revision meets all requirements.
+Verify the merge and report the result.
