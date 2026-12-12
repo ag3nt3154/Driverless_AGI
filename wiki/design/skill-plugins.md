@@ -9,10 +9,9 @@ updated: 2026-12-12
 The first package is **Dagi Workflow**. Its install ID and skill namespace stay
 `dagi-workflow` in the `dagi` marketplace.
 
-Interactive work and asynchronous FR delivery share the same entry point. For teaching,
-explain diagnoses gaps and teaches directly, then passes the full lesson to q-me for
-Socratic verification. Either skill can be invoked independently. Release them together
-from plugins/dagi-workflow/skills. Standalone personal copies remain separate.
+Interactive work and asynchronous FR delivery share the same entry point. Release
+the learning skills together from plugins/dagi-workflow/skills. Standalone personal
+copies remain separate.
 
 ## Agreed workflow and implementation plan (pending implementation)
 
@@ -69,6 +68,26 @@ merging. Escalate ambiguous conflicts. All branch documentation lands with the P
 Align the request protocol, template and planning, implementation and review skills
 before activation. Verify competing claims, stale recovery without losing progress,
 blocked work, follow-up priority and re-review after a changed head.
+
+### Learning (agreed, pending implementation)
+
+Keep the two skills independent. Start Socratic questioning only on request.
+
+- `explain` answers directly in ASD-STE100 Simplified Technical English. For a
+  complex topic, create and display a self-contained HTML file that shows how the
+  concept works. Answer follow-ups directly. Skip preliminary quizzes and automatic
+  handoffs to q-me.
+- `q-me` verifies the subject matter first, asks one question at a time and adapts
+  to each answer. Use hints and counterexamples to help the learner find mistakes.
+  Correct misconceptions directly when progress stalls. Give the answer when asked
+  and close with a short summary.
+- Both skills use judgment to save useful insights, corrected misconceptions and
+  reusable knowledge through `wiki-add`. Update existing notes when appropriate.
+  Routine exchanges need no entry.
+
+Remove the handoff from the router, both skills and the old handoff test. Check a
+simple direct answer, a complex explanation with a working HTML view, a stalled
+Socratic exchange, an explicit request for the answer and selective note-taking.
 
 ## Package and installation
 
