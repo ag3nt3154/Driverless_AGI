@@ -14,6 +14,34 @@ explain diagnoses gaps and teaches directly, then passes the full lesson to q-me
 Socratic verification. Either skill can be invoked independently. Release them together
 from plugins/dagi-workflow/skills. Standalone personal copies remain separate.
 
+## Agreed workflow and implementation plan (pending implementation)
+
+Keep skills short. Capture the user's preferences, decisions and hard requirements.
+Leave routine engineering choices to the model.
+
+For substantial work, investigate and discuss design alternatives, trade-offs and
+required tests with the user. Once agreed, use `wiki-add` to summarize the design,
+implementation plan and tests in one project wiki document. Ask whether to implement
+directly or open FRs unless the user already chose. Straightforward work can proceed
+directly without this ceremony.
+
+For direct implementation, commit straightforward changes on the current branch.
+For substantial changes, create a feature branch and ask before merging. Return to
+discussion for new design decisions. Write agreed tests first and verify that they fail
+for the expected reason. Every bug fix requires a failing regression test reproducing
+the bug before the fix, even for a small change. Surface blockers instead of skipping
+required tests. Choose additional tests and independent review as warranted.
+
+Verify the outcome. Reconcile the design with the implementation, record durable
+lessons and update AGENTS.md or CLAUDE.md only for standing changes. Report changes,
+verification, outstanding issues and any merge decision.
+
+Implement this guidance in enter-workflow. Consolidate the two wiki writers as
+`wiki-add`, retaining project-specific filing, existing-entry lookup and updates.
+Route teaching notes through the same helper. Check package discovery, sibling
+references and upgrades, then exercise a small bug fix, a substantial direct change
+and a request with a previously stated execution preference.
+
 See [installation and releases](../../plugins/dagi-workflow/README.md) and
 [distribution decision](../decisions/skill-plugin-checkout.md).
 
