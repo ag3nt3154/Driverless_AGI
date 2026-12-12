@@ -68,5 +68,6 @@ See the [RPA scripts design](wiki/design/rpa-scripts.md).
 
 - Project wiki: `wiki/` in this repo (layout above). Cross-project knowledge and the user profile
   stay in the shared wiki `G:\My Drive\black_grimoire\wiki\knowledge\`.
+- [Shared skill plugin proposal](wiki/design/skill-plugins.md) covers Dagi, Claude Code and Codex (FR-0009 through FR-0012).
 - Offline PyTorch wheel requests and verified ZIP bundle: [Windows x64 / Python 3.13 reference](wiki/notes/pytorch-offline-windows-python313.md).
 - Required checkpoints (see `enter-workflow`)
