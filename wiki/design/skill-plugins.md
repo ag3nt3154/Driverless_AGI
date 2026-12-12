@@ -42,6 +42,36 @@ Route teaching notes through the same helper. Check package discovery, sibling
 references and upgrades, then exercise a small bug fix, a substantial direct change
 and a request with a previously stated execution preference.
 
+### Asynchronous delivery (agreed, pending implementation)
+
+Split agreed work by complexity, dependencies, reviewability and parallelism. Publish
+eligible FRs as ready immediately unless the split raises a new design decision.
+Implementers decide routine details and document significant assumptions. Escalate
+major blockers and decisions affecting design, scope or behavior to the user.
+
+Scan open PR branches for the oldest eligible follow-up first, then main for the
+oldest eligible new FR. Use Git claims to allow one implementer per PR branch.
+Independent branches can proceed concurrently. After 24 hours of inactivity, reclaim
+an untouched claim or inspect and resume partial work, preserving commits and notes.
+Blocked requests stay blocked until the user resolves them.
+
+On the PR branch, implementers record implementation notes, deviations, tests and
+status. Independent reviewers record findings and outcomes. For minor corrections,
+publish a ready follow-up such as FR-0012-01 on that branch with the parent FR,
+target PR, corrections and tests. Any available implementer can take it. Keep the
+same PR open and review again after corrections.
+
+The independent reviewer may merge autonomously after verifying the agreed design,
+acceptance criteria and required tests. Rebase a behind branch onto main, resolve
+straightforward conflicts, rerun required tests and review affected changes before
+merging. Escalate ambiguous conflicts. All branch documentation lands with the PR.
+
+Align the request protocol, template and planning, implementation and review skills
+before activation. Verify competing claims, stale recovery without losing progress,
+blocked work, follow-up priority and re-review after a changed head.
+
+## Package and installation
+
 See [installation and releases](../../plugins/dagi-workflow/README.md) and
 [distribution decision](../decisions/skill-plugin-checkout.md).
 
