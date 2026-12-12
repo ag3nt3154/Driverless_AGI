@@ -6,10 +6,12 @@ They are injected into the system prompt and callable via SkillTool.
 
 Discovery roots (in priority order — later roots override earlier ones):
   1. <dagi_root>/.dagi/skills/ — dagi's built-in skills
-  2. <project>/.dagi/skills/  — project-specific skills (take precedence)
+  2. Enabled Markdown plugins in the Dagi checkout
+  3. <project>/.dagi/skills/  — project-specific skills (take precedence)
 """
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -22,7 +24,7 @@ class Skill:
     triggers: list[str]  # explicit keyword phrases that should invoke this skill
     file_path: str
     content: str        # markdown body (after frontmatter)
-    source: str         # "builtin" | "project"
+    source: str         # "builtin" | "project" | "plugin:<name>"
 
 
 # ── YAML frontmatter parser (no external deps) ────────────────────────────────
@@ -68,12 +70,10 @@ class SkillLoader:
 
     def load_all(self, roots: list[Path], dagi_root: Path | None = None) -> list[Skill]:
         """Load skills from all roots. Later roots override earlier ones by name."""
-        seen: dict[str, Skill] = {}
-        for root in roots:
-            source = "builtin" if (dagi_root and root == dagi_root / ".dagi" / "skills") else "project"
-            for skill in self._load_from_root(root, source):
-                seen[skill.name] = skill  # project skills win: last root overwrites earlier
-        return list(seen.values())
+        skills, errors = self.load_all_with_errors(roots, dagi_root)
+        for path, reason in errors:
+            logging.getLogger(__name__).warning("Cannot load %s: %s", path, reason)
+        return skills
 
     def load_all_with_errors(
         self, roots: list[Path], dagi_root: Path | None = None
@@ -81,7 +81,7 @@ class SkillLoader:
         """Like load_all(), but also returns [(path, reason)] for files that failed."""
         seen: dict[str, Skill] = {}
         errors: list[tuple[str, str]] = []
-        for root in roots:
+        for root in dict.fromkeys(roots):
             source = "builtin" if (dagi_root and root == dagi_root / ".dagi" / "skills") else "project"
             for skill_file in sorted(root.rglob("SKILL.md")) if root.exists() else []:
                 skill, error = self._load_file_checked(skill_file, source)
@@ -89,26 +89,18 @@ class SkillLoader:
                     seen[skill.name] = skill
                 elif error:
                     errors.append((str(skill_file), error))
+            if source == "builtin":
+                from agent.skill_plugins import enabled_skills
+
+                plugins, failures = enabled_skills(dagi_root)
+                seen.update(plugins)
+                errors.extend(failures)
         return list(seen.values()), errors
-
-    def _load_from_root(self, root: Path, source: str) -> list[Skill]:
-        if not root.exists():
-            return []
-        skills: list[Skill] = []
-        for skill_file in sorted(root.rglob("SKILL.md")):
-            skill = self._load_file(skill_file, source)
-            if skill:
-                skills.append(skill)
-        return skills
-
-    def _load_file(self, path: Path, source: str) -> Skill | None:
-        skill, _ = self._load_file_checked(path, source)
-        return skill
 
     def _load_file_checked(self, path: Path, source: str) -> tuple["Skill | None", "str | None"]:
         try:
             text = path.read_text(encoding="utf-8")
-        except OSError as e:
+        except (OSError, UnicodeError) as e:
             return None, f"cannot read file: {e}"
 
         meta, body = _parse_frontmatter(text)

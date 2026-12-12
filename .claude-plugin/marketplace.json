@@ -1,0 +1,14 @@
+{
+  "name": "dagi",
+  "description": "Shared development workflow skills for Dagi, Claude Code and Codex.",
+  "owner": {
+    "name": "ag3nt3154"
+  },
+  "plugins": [
+    {
+      "name": "dagi-workflow",
+      "source": "./plugins/dagi-workflow",
+      "description": "Plan feature requests, implement queued work, and prepare and review pull requests."
+    }
+  ]
+}

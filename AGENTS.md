@@ -1,6 +1,6 @@
 # AGENTS.md
 
-> Last updated: 2026-12-03 | [README](README.md) | [TODO](TODO.md) | [Task specs & plans](wiki/tasks/)
+> Last updated: 2026-12-12 | [README](README.md) | [TODO](TODO.md) | [Task specs & plans](wiki/tasks/)
 
 ## Overview
 
@@ -68,6 +68,7 @@ See the [RPA scripts design](wiki/design/rpa-scripts.md).
 
 - Project wiki: `wiki/` in this repo (layout above). Cross-project knowledge and the user profile
   stay in the shared wiki `G:\My Drive\black_grimoire\wiki\knowledge\`.
-- [Shared skill plugin proposal](wiki/design/skill-plugins.md) covers Dagi, Claude Code and Codex (FR-0009 through FR-0012).
+- [Shared skill plugins](wiki/design/skill-plugins.md) use native catalogs for Claude Code and Codex.
+  Dagi activation is per checkout. See [install and release commands](plugins/dagi-workflow/README.md).
 - Offline PyTorch wheel requests and verified ZIP bundle: [Windows x64 / Python 3.13 reference](wiki/notes/pytorch-offline-windows-python313.md).
 - Required checkpoints (see `enter-workflow`)

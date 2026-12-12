@@ -1,5 +1,8 @@
 # Driverless AGI
 
+[Dagi Workflow](plugins/dagi-workflow/README.md) packages five shared skills for Dagi,
+Claude Code and Codex. Run `python -m agent.skill_plugins list` to inspect local packages.
+
 GUI composer freeze fixed 2026-10-09 (`e7601d9c`): typing a long draft could hang the
 PySide window ("Not responding") when text wrapped as the box grew. The composer
 now has no scrollbar until it reaches its height cap — see

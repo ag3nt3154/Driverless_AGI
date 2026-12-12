@@ -54,6 +54,8 @@ class RunSkillScriptTool(BaseTool):
             return f"Skill '{skill_name}' not found. Available skills: {available}"
 
         skill = skills_map[skill_name]
+        if skill.source.startswith("plugin:"):
+            return "Error: script execution is disabled for Markdown plugins."
         skill_dir = Path(skill.file_path).parent
         script_path = (skill_dir / script_name).resolve()
 

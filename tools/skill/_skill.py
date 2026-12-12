@@ -53,7 +53,7 @@ class SkillTool(BaseTool):
 
         skill_dir = Path(s.file_path).parent
         siblings = sorted(p for p in skill_dir.iterdir() if p.is_file() and p.name != "SKILL.md")
-        if siblings:
+        if siblings and not s.source.startswith("plugin:"):
             _SCRIPT_EXTS = {".py", ".sh", ".bash", ".ps1", ".js", ".ts", ".rb", ".pl"}
 
             def _posix_bash(p: Path) -> str:
