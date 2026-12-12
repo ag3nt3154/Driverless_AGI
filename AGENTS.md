@@ -70,5 +70,6 @@ See the [RPA scripts design](wiki/design/rpa-scripts.md).
   stay in the shared wiki `G:\My Drive\black_grimoire\wiki\knowledge\`.
 - [Shared skill plugins](wiki/design/skill-plugins.md) use native catalogs for Claude Code and Codex.
   Dagi activation is per checkout. See [Dagi Workflow installation and releases](plugins/dagi-workflow/README.md).
+  Maintain the shared teaching skills `explain` and `q-me` in `plugins/dagi-workflow/skills/`.
 - Offline PyTorch wheel requests and verified ZIP bundle: [Windows x64 / Python 3.13 reference](wiki/notes/pytorch-offline-windows-python313.md).
 - Required checkpoints (see `enter-workflow`)

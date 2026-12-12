@@ -8,6 +8,6 @@
       }
     }
   },
-  "version": "1.0.0",
-  "description": "Plan feature requests, implement queued work, and prepare and review pull requests."
+  "version": "1.0.1",
+  "description": "Plan and implement features, prepare and review pull requests, explain concepts and guide Socratic learning."
 }

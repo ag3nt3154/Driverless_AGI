@@ -11,7 +11,9 @@ Choose the most specific route. Load siblings from this package using the host's
 name (for example dagi-workflow:plan-features in a namespaced host or plan-features in Dagi).
 Do not restart intake when a sibling takes over.
 
-- Questions and investigation: answer from evidence without changing the project.
+- Guided discovery or Socratic questioning: use q-me, one question at a time.
+- Teach a topic or walk through a concept: use explain. It hands off to q-me for verification.
+- Short factual questions and investigation: answer from evidence without changing the project.
 - Explicit FR ID for implementation or "next request": use implement-fr.
 - Create a PR from existing work: use make-pr. Review an existing PR: use review-pr.
 - Plan a feature or create requests: use plan-features. For substantial work in a repo with

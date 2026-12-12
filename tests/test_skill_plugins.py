@@ -30,7 +30,8 @@ def test_native_catalogs_share_one_version_and_skill_tree():
     assert native["displayName"] == "Dagi Workflow"
     assert portable["extensions"]["com.openai"]["interface"]["displayName"] == native["displayName"]
     assert {p.name for p in (PACKAGE / "skills").iterdir()} == {
-        "enter-workflow", "plan-features", "implement-fr", "make-pr", "review-pr"
+        "enter-workflow", "plan-features", "implement-fr", "make-pr", "review-pr",
+        "explain", "q-me",
     }
 
 
@@ -51,7 +52,7 @@ def test_install_pull_reload_and_remove(checkout):
     set_enabled(repo, NAME, True)
     set_enabled(repo, NAME, True)
     skills, errors = SkillLoader().load_all_with_errors(roots, repo)
-    assert not errors and len(skills) == 5
+    assert not errors and len(skills) == 7
     assert all(s.source == "plugin:dagi-workflow" for s in skills)
     folder = repo / "plugins" / NAME / "skills" / "enter-workflow"
     (folder / "SKILL.md").write_text("---\nname: enter-workflow\ndescription: Edited\n---\nnew instructions")
@@ -64,6 +65,24 @@ def test_install_pull_reload_and_remove(checkout):
     assert errors and [s.content for s in skills] == ["original"]
     set_enabled(repo, NAME, False)
     assert SkillLoader().load_all_with_errors(roots, repo)[1] == []
+
+
+def test_teaching_skills_follow_plugin_updates_and_restore_builtin(checkout):
+    repo, root = checkout
+    (root / "explain").mkdir()
+    (root / "explain/SKILL.md").write_text("legacy lesson")
+    tool = SkillTool([root], repo)
+    set_enabled(repo, NAME, True)
+    assert "dagi-workflow:q-me" in tool.run("explain")
+    assert "Socratic" in tool.run("q-me")
+    for name in ("explain", "q-me"):
+        path = repo / "plugins" / NAME / "skills" / name / "SKILL.md"
+        with path.open("a", encoding="utf-8") as f:
+            f.write(f"\nUpdated {name}")
+        assert tool.run(name).endswith(f"Updated {name}")
+    set_enabled(repo, NAME, False)
+    assert tool.run("explain").endswith("legacy lesson")
+    assert "not found" in tool.run("q-me")
 
 
 def test_project_wins_and_invalid_names_cannot_escape(checkout):

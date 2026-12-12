@@ -9,6 +9,11 @@ updated: 2026-12-12
 The first package is **Dagi Workflow**. Its install ID and skill namespace stay
 `dagi-workflow` in the `dagi` marketplace.
 
+Interactive work and asynchronous FR delivery share the same entry point. For teaching,
+explain diagnoses gaps and teaches directly, then passes the full lesson to q-me for
+Socratic verification. Either skill can be invoked independently. Release them together
+from plugins/dagi-workflow/skills. Standalone personal copies remain separate.
+
 See [installation and releases](../../plugins/dagi-workflow/README.md) and
 [distribution decision](../decisions/skill-plugin-checkout.md).
 

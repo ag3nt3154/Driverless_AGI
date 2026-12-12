@@ -8,10 +8,20 @@ standalone copy has the same name, for example `/dagi-workflow:enter-workflow` i
 | Skill | Example request |
 | --- | --- |
 | enter-workflow | Decide how to handle this change in the current repository. |
+| explain | Teach me how the event loop schedules coroutines, then check my understanding. |
+| q-me | Help me reason through coroutine scheduling one question at a time. |
 | plan-features | Draft feature requests for offline search and show dependencies. |
 | implement-fr | Take the next eligible request under the project protocol. |
 | make-pr | Prepare a draft PR description from this branch without posting it. |
 | review-pr | Review this PR and report risks without merging. |
+
+For interactive work, use enter-workflow for direct changes and either teaching skill
+for learning. For asynchronous work, plan-features prepares requests and implement-fr
+takes eligible work through PR preparation. Review remains a separate decision.
+
+The plugin updates explain and q-me together. In Claude Code use
+`/dagi-workflow:explain` or `/dagi-workflow:q-me`. In Codex select the skill under
+Dagi Workflow. Standalone copies have independent update histories.
 
 FR operations use the target project's wiki/requests/PROTOCOL.md and FR-TEMPLATE.md.
 Ordinary changes and PRs work independently of the queue. Installation grants no Git
@@ -27,7 +37,7 @@ python -m agent.skill_plugins list
 ~~~
 
 Dagi reads the package directly for all sessions launched from this installation. The
-plugin overrides the bundled enter-workflow. A different project's .dagi/skills wins.
+plugin overrides the bundled enter-workflow and explain. A different project's .dagi/skills wins.
 Use `python -m agent.skill_plugins uninstall dagi-workflow` to restore built-in behavior.
 
 ~~~sh
