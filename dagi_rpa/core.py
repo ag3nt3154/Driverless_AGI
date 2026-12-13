@@ -1,10 +1,8 @@
-"""dagi RPA script helpers: core (locator ladder, safety gates, CLI, halt evidence).
+"""dagi_rpa core: locator ladder, safety gates, CLI and halt evidence for agent-written scripts.
 
-Copied verbatim into generated scripts. Stdlib only; imports nothing from dagi.
-Semantics mirror rpa/resolver.py and rpa/safety.py (wiki/design/rpa-scripts.md).
+Scripts import it (`from dagi_rpa import Ctx, main`). Stdlib only; it imports nothing from dagi's
+app packages. Semantics mirror rpa/resolver.py and rpa/safety.py (wiki/design/rpa-scripts.md).
 """
-# requires: (stdlib only)
-TEMPLATE_VERSION = 1
 
 import argparse
 import datetime as _dt
@@ -19,6 +17,21 @@ import typing
 from dataclasses import dataclass
 
 EXIT_OK, EXIT_DEGRADED, EXIT_HALTED, EXIT_USAGE, EXIT_CANCELLED, EXIT_DENIED = 0, 1, 2, 3, 4, 5
+_NO_DEFAULT = object()
+
+
+def _uia_backend():
+    from dagi_rpa.uia import UiaBackend
+    return UiaBackend()
+
+
+def _browser_backend():
+    from dagi_rpa.browser import BrowserBackend
+    return BrowserBackend()
+
+
+#: Backend factories by root kind; `main` creates one only when the script first uses that kind.
+DEFAULT_BACKENDS = {"window": _uia_backend, "browser": _browser_backend}
 
 
 # -- errors ------------------------------------------------------------------------
@@ -90,6 +103,40 @@ def is_allow_answer(answer, allow_label="Allow once"):
 
 # -- locator ladder -----------------------------------------------------------------------
 
+def select_matches(elements, spec, match_one):
+    """The elements (outline order) that `spec` matches, with `match_one(element, spec)` per backend.
+
+    `after: {<spec>}` keeps only the nearest following sibling of the one anchor element that the
+    inner spec matches (same parent path, later in the walk; the anchor's own children are not
+    siblings). No anchor -> no match; more than one anchor -> `Ambiguous` (never guess).
+    """
+    spec = dict(spec)
+    after = spec.pop("after", None)
+    candidates = [e for e in elements if match_one(e, spec)]
+    if after is None:
+        return candidates
+    anchors = [e for e in elements if match_one(e, after)]
+    if len(anchors) > 1:
+        raise Ambiguous(f"ambiguous anchor {after!r}: {len(anchors)} matches")
+    if not anchors:
+        return []
+    anchor = anchors[0]
+    parent = list(anchor.get("path") or ())
+    wanted = {e["index"] for e in candidates}
+    # Outline order is a depth-first walk: the parent's subtree ends at the first later element
+    # whose path does not start with the parent's path. Path text alone cannot tell two parents
+    # with the same "Role:Name" apart, so never search past that point.
+    for e in sorted(elements, key=lambda e: e["index"]):
+        if e["index"] <= anchor["index"]:
+            continue
+        path = list(e.get("path") or ())
+        if path[:len(parent)] != parent or len(path) < len(parent):
+            break
+        if path == parent and e["index"] in wanted:
+            return [e]
+    return []
+
+
 def find_unique(backend, root, locators, allow_coords=False):
     """Walk `locators` in order; the first rung with exactly one match wins -> (element, rung).
 
@@ -135,8 +182,10 @@ class Ctx:
     poll_s = 0.25
     retry_backoff_s = 1.0
 
-    def __init__(self, backends, *, name, confirm_mode="ask", lock=None, stdin=None, stdout=None):
+    def __init__(self, backends, *, name, confirm_mode="ask", lock=None, stdin=None, stdout=None,
+                 factories=None):
         self._backends = dict(backends)
+        self._factories = dict(factories or {})
         self.name = name
         self.confirm_mode = confirm_mode
         self._lock = lock
@@ -154,6 +203,11 @@ class Ctx:
         self.current = {"helper": helper, "line": caller.f_lineno, "locators": locators, "root": root}
 
     def _backend(self, kind):
+        if kind not in self._backends and kind in self._factories:
+            try:
+                self._backends[kind] = self._factories[kind]()
+            except Exception as exc:
+                raise UsageError(f"cannot start the {kind!r} backend: {exc}") from exc
         try:
             return self._backends[kind]
         except KeyError:
@@ -310,39 +364,57 @@ class Ctx:
                 raise Cancelled(str(exc)) from exc
             raise Halt(f"finding {locators!r} failed: {exc}", locators=locators) from exc
 
-    def _act(self, root, locators, action, value=None, *, sensitive=False, allow_coords=False, retry=0):
+    def _act(self, root, locators, action, value=None, *, sensitive=False, allow_coords=False, retry=0,
+             expect=None, expect_timeout=10):
+        """Find, confirm, act once, then optionally wait for `expect`.
+
+        `retry` repeats only attempts whose act was *not sent*: the element was not found yet, or
+        the backend refused before any input (`dagi_not_sent`). Once input may have reached the app,
+        a failure halts with "outcome unknown" and the act is never repeated (G5). `expect` waits
+        for locators to appear after the act; a timeout halts and does not repeat the act either.
+        """
         backend = self._backend(root.kind)
-        confirmed = False
         for attempt in range(retry + 1):
             try:
                 element, rung = self._find(root, locators, allow_coords)
-                if (element.get("secure") and action in ("set_value", "type")
-                        and value is not None and not isinstance(value, Secret)):
-                    raise Halt("refusing a literal value for a password field; use ctx.secret(...)",
-                               locators=locators)
-                # An explicit sensitive=True always asks (also for close_window); otherwise
-                # gated actions ask when the element's own name is sensitive.
-                if not confirmed and (sensitive or (action in GATED_ACTIONS and is_sensitive(element.get("name")))):
-                    self.confirm(f'Confirm: {action} on {element.get("role")} "{element.get("name")}" '
-                                 f"in {root.app or root.title}?")
-                    confirmed = True
-                if backend.needs_lock(action):
-                    self._take_lock()
-                try:
-                    backend.act(root.id, element, action, value)
-                except Exception as exc:
-                    if getattr(exc, "dagi_cancel", False):
-                        raise Cancelled(str(exc)) from exc
-                    raise Halt(f"{action} failed: {self.redact(exc)}", locators=locators) from exc
-                if rung > 0:
-                    self.degraded = True
-                return element
             except (Ambiguous, Denied, Cancelled, UsageError):
                 raise
             except Halt:
                 if attempt >= retry:
                     raise
                 time.sleep(self.retry_backoff_s)
+                continue
+            if (element.get("secure") and action in ("set_value", "type")
+                    and value is not None and not isinstance(value, Secret)):
+                raise Halt("refusing a literal value for a password field; use ctx.secret(...)",
+                           locators=locators)
+            # An explicit sensitive=True always asks (also for close_window); otherwise gated
+            # actions ask when the element's own name is sensitive. Each attempt asks again.
+            if sensitive or (action in GATED_ACTIONS and is_sensitive(element.get("name"))):
+                self.confirm(f'Confirm: {action} on {element.get("role")} "{element.get("name")}" '
+                             f"in {root.app or root.title}?")
+            if backend.needs_lock(action):
+                self._take_lock()
+            try:
+                backend.act(root.id, element, action, value)
+            except Exception as exc:
+                if getattr(exc, "dagi_cancel", False):
+                    raise Cancelled(str(exc)) from exc
+                if getattr(exc, "dagi_not_sent", False) and attempt < retry:
+                    time.sleep(self.retry_backoff_s)
+                    continue
+                if getattr(exc, "dagi_not_sent", False):
+                    raise Halt(f"{action} not sent: {self.redact(exc)}", locators=locators) from exc
+                raise Halt(f"{action} sent, outcome unknown: {self.redact(exc)}; not repeated",
+                           locators=locators) from exc
+            if rung > 0:
+                self.degraded = True
+            if expect:
+                try:
+                    self._poll(lambda: self._count(root, expect) > 0, expect_timeout, f"{expect!r} to appear")
+                except Halt as exc:
+                    raise Halt(f"{action} sent, but {exc.reason}; not repeated", locators=expect) from exc
+            return element
 
     def click(self, root, locators, **kw):
         self._mark("click", root, locators)
@@ -397,7 +469,27 @@ class Ctx:
             raise Halt(f"closing {root.title!r} failed: {exc}") from exc
         return None
 
-    # -- checks and waits --
+    # -- reading, checks and waits --
+    def text(self, root, locators, *, default=_NO_DEFAULT, allow_coords=False):
+        """The element's value (when it has one, even ""), else its name.
+
+        No match halts `NotFound` unless `default` is given; ambiguity always halts. A password
+        field is never read.
+        """
+        self._mark("text", root, locators)
+        try:
+            element, rung = self._find(root, locators, allow_coords)
+        except NotFound:
+            if default is _NO_DEFAULT:
+                raise
+            return default
+        if element.get("secure"):
+            raise Halt("refusing to read a password field", locators=locators)
+        if rung > 0:
+            self.degraded = True
+        value = element.get("value")
+        return str(value) if value is not None else (element.get("name") or "")
+
     def exists(self, root, locators, allow_coords=False):
         """True if some rung matches (ambiguous counts as present)."""
         self._mark("exists", root, locators)
@@ -559,29 +651,59 @@ def build_parser(run):
 _DEFAULT = object()
 
 
+def _is_console(stream):
+    """True only for a real interactive console. On Windows a redirect from NUL reports
+    `isatty() == True`, so a stream with a file descriptor must also pass GetConsoleMode."""
+    isatty = getattr(stream, "isatty", None)
+    if isatty is None or not isatty():
+        return False
+    if sys.platform != "win32":
+        return True
+    try:
+        fd = stream.fileno()
+    except (AttributeError, OSError, ValueError):
+        return True  # an in-memory test double that says it is a TTY
+    try:
+        import ctypes
+        import msvcrt
+
+        mode = ctypes.c_ulong()
+        return bool(ctypes.windll.kernel32.GetConsoleMode(msvcrt.get_osfhandle(fd), ctypes.byref(mode)))
+    except Exception:
+        return False
+
+
 def main(run, *, argv=None, backends=None, lock=_DEFAULT, stdin=None, stdout=None, name=None):
     """Parse the CLI from `run()`'s signature, run it, and return the exit code.
 
     0 ok, 1 degraded (a lower locator rung matched), 2 halted, 3 usage/config error,
-    4 cancelled, 5 denied (a sensitive action was not confirmed).
+    4 cancelled, 5 denied (a sensitive action was not confirmed). `backends` (tests) is a
+    zero-argument callable returning {kind: backend}; by default backends start on first use.
+    `--confirm allow` is refused unless stdin and stdout are a real console: only a person may
+    allow every sensitive act; dagi's `rpa_run` uses `--confirm dagi`.
     """
     try:
         args = vars(build_parser(run).parse_args(argv))
     except SystemExit as exc:  # --help (0) or a usage error (3)
         return exc.code if isinstance(exc.code, int) else EXIT_USAGE
     confirm_mode = args.pop("confirm")
+    if confirm_mode == "allow" and not (_is_console(stdin if stdin is not None else sys.stdin)
+                                        and _is_console(stdout if stdout is not None else sys.stdout)):
+        print("--confirm allow needs a person at an interactive console; refused "
+              "(use --confirm ask, or run it from dagi with rpa_run)", file=sys.stderr)
+        return EXIT_USAGE
     script_path = pathlib.Path(inspect.getfile(run)).resolve()
     runs_dir = args.pop("runs_dir") or script_path.parent / "runs"
     name = name or script_path.stem
     if lock is _DEFAULT:
-        lock_cls = globals().get("DesktopLock")
-        lock = lock_cls() if lock_cls is not None else None
+        from dagi_rpa.lock import DesktopLock
+        lock = DesktopLock()
     out = stdout if stdout is not None else sys.stdout
     ctx = None
     status, reason, run_dir = "ok", None, None
     try:
         ctx = Ctx(backends() if backends else {}, name=name, confirm_mode=confirm_mode, lock=lock,
-                  stdin=stdin, stdout=out)
+                  stdin=stdin, stdout=out, factories=None if backends else DEFAULT_BACKENDS)
         run(**args, ctx=ctx)
         status = "degraded" if ctx.degraded else "ok"
     except Halt as exc:

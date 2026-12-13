@@ -1,19 +1,20 @@
-"""dagi RPA script helpers: browser backend (Firefox via geckodriver + Selenium).
+"""dagi_rpa browser backend (Firefox via geckodriver + Selenium).
 
 Ported from rpa/drivers/browser.py. The page outline is computed by the embedded copy of
 rpa/drivers/outline.js, not by WebDriver's computed roles (they are empty for date and
 password inputs). Each walk tags elements with `data-dagi-i`. `act` re-walks the page and
 refuses (raises) unless the live element is still the same role, name and id.
 """
-# requires: selenium, Pillow (Firefox + geckodriver binaries)
-TEMPLATE_VERSION = 1
 
 import io
 import os
 import pathlib
+import re
 import sys
 import tempfile
 from urllib.parse import urlsplit
+
+from dagi_rpa.core import select_matches
 
 _BR_NAMED_KEYS = (
     "enter", "tab", "escape", "esc", "backspace", "delete", "insert", "space", "home", "end",
@@ -25,7 +26,9 @@ _BR_MODIFIERS = {"ctrl": "CONTROL", "shift": "SHIFT", "alt": "ALT", "win": "META
 
 
 class BrowserWrongElement(Exception):
-    """The page changed between finding an element and acting on it."""
+    """The page changed between finding an element and acting on it (raised before any input)."""
+
+    dagi_not_sent = True
 
 
 def to_element(node):
@@ -44,10 +47,14 @@ def to_element(node):
 
 
 def match_aria(element, spec):
-    """Role (case-insensitive) + exact name, with optional ancestor `within` list."""
+    """Role (case-insensitive) + exact name or full-match `name_re`, with optional ancestor `within`.
+
+    `after` is handled by `select_matches`, not here."""
     if spec.get("role") is not None and element["role"].lower() != spec["role"].lower():
         return False
     if "name" in spec and element["name"] != spec["name"]:
+        return False
+    if "name_re" in spec and not re.fullmatch(spec["name_re"], element["name"] or ""):
         return False
     within = spec.get("within")
     if within:
@@ -140,7 +147,7 @@ class BrowserBackend:
             return []
         elements = self.outline(root_id)  # refresh the data-dagi-i tags first
         if kind == "aria":
-            return [e for e in elements if match_aria(e, spec)]
+            return select_matches(elements, spec, match_aria)
         if kind == "coords":
             x, y = spec["x"], spec["y"]
             return [e for e in elements if e["bbox"][0] <= x <= e["bbox"][2] and e["bbox"][1] <= y <= e["bbox"][3]]

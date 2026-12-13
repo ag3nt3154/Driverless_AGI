@@ -1,11 +1,9 @@
-"""dagi RPA script helpers: desktop lock (one holder of the real mouse and keyboard).
+"""dagi_rpa desktop lock (one holder of the real mouse and keyboard).
 
 Same file and format as rpa/lock.py, `~/.dagi/rpa/desktop.lock` with `{pid, agent, since}`, so
 a script and a dagi agent never drive the desktop at the same time. A holder whose PID is
 dead is taken over.
 """
-# requires: psutil
-TEMPLATE_VERSION = 1
 
 import datetime as _dt
 import json

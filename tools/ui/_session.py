@@ -96,8 +96,6 @@ class UiSession:
         )
         display = (getattr(config, "display_name", "") or getattr(config, "model", "") or "dagi")
         self.agent_name = f"{display}#{uuid.uuid4().hex[:8]}"
-        # Filled in by Subtask 13 (trace recorder); None here means "not recording".
-        self.recorder = None
         # Set by ESC (AgentLoop.interrupt -> ComputerUseInteractWithWindowTool.cancel); a running replay stops at
         # its next step or wait. Cleared when the next rpa_run starts.
         self.cancel_event = threading.Event()

@@ -306,7 +306,7 @@ class ConversationView(QWebEngineView):
         )
 
     def append_rpa_halt_card(self, info) -> None:
-        """A halted rpa_run/rpa_patch (see ``pyside_gui.rpa_cards.HaltInfo``):
+        """A halted rpa_run (see ``pyside_gui.rpa_cards.HaltInfo``):
         Screenshot / Repair / Dismiss. ``info.screenshot`` is ``None`` when
         the run left no ``halt.png``."""
         screenshot_url = _file_url(info.screenshot) if info.screenshot else ""

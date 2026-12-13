@@ -1,7 +1,7 @@
-"""FR-0002: helper templates for standalone RPA scripts, exercised with a fake backend.
+"""dagi_rpa core behaviour (ported from the FR-0002 template tests), with a fake backend.
 
-The templates are copied verbatim into generated scripts (FR-0003), so these tests are
-what make the embedded locator ladder and safety gates trustworthy.
+Agent-written scripts import this library, so these tests are what make the locator ladder
+and safety gates trustworthy. New behaviour is in test_agent_authored.py.
 """
 from __future__ import annotations
 
@@ -15,12 +15,12 @@ import sys
 
 import pytest
 
-from rpa.scriptgen.templates import browser as browser_t
-from rpa.scriptgen.templates import core
-from rpa.scriptgen.templates import lock as lock_t
-from rpa.scriptgen.templates import uia as uia_t
+from dagi_rpa import browser as browser_t
+from dagi_rpa import core
+from dagi_rpa import lock as lock_t
+from dagi_rpa import uia as uia_t
 
-TEMPLATES = pathlib.Path(core.__file__).parent
+LIBRARY = pathlib.Path(core.__file__).parent
 SECRET = "canary-S3cr3t-value"
 
 
@@ -165,11 +165,16 @@ def test_confirm_ask_with_non_tty_stdin_denies_without_blocking(tmp_path, monkey
     assert fb.acts == []
 
 
+class _Tty(io.StringIO):
+    def isatty(self):
+        return True
+
+
 @pytest.mark.parametrize("mode,code,acted", [("deny", 5, False), ("allow", 0, True)])
 def test_confirm_deny_and_allow_modes(tmp_path, mode, code, acted):
     fb = FakeBackend([_el("Button", "Send")])
     rc = core.main(_sensitive_run, argv=["--confirm", mode, "--runs-dir", str(tmp_path)],
-                   backends=lambda: {"window": fb}, lock=None)
+                   backends=lambda: {"window": fb}, lock=None, stdin=_Tty(""), stdout=_Tty())
     assert rc == code
     assert bool(fb.acts) is acted
 
@@ -282,22 +287,6 @@ def test_keyboard_interrupt_is_cancelled_exit_4(tmp_path):
     assert core.main(run, argv=["--runs-dir", str(tmp_path)], backends=lambda: {}, lock=None) == 4
 
 
-def test_standalone_script_from_core_runs_help(tmp_path):
-    """core.py works as the top of a standalone file (no rpa import needed)."""
-    script = tmp_path / "s.py"
-    script.write_text(
-        (TEMPLATES / "core.py").read_text(encoding="utf-8")
-        + "\n\ndef run(report_date: str = '', *, ctx):\n    pass\n\n"
-        + "if __name__ == '__main__':\n    raise SystemExit(main(run, backends=lambda: {}, lock=None))\n",
-        encoding="utf-8",
-    )
-    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
-    proc = subprocess.run([sys.executable, "-I", str(script), "--help"], capture_output=True, text=True,
-                          cwd=tmp_path, env=env)
-    assert proc.returncode == 0, proc.stderr
-    assert "--report-date" in proc.stdout
-
-
 # -- waits and exists -------------------------------------------------------------------
 
 def test_exists_counts_ambiguous_as_present():
@@ -375,7 +364,7 @@ def test_uia_match_spec():
     el = {"role": "Button", "name": "Export CSV", "automation_id": "btnExport",
           "path": ["Pane:Main", "Group:Tools"]}
     assert uia_t.match_uia(el, {"automation_id": "btnExport"})
-    assert uia_t.match_uia(el, {"role": "Button", "name_re": "^Export"})
+    assert uia_t.match_uia(el, {"role": "Button", "name_re": "Export.*"})
     assert uia_t.match_uia(el, {"role": "Button", "name": "Export CSV", "within": ["Group:Tools"]})
     assert not uia_t.match_uia(el, {"role": "Button", "name": "Export CSV", "within": ["Group:Other"]})
 
@@ -400,14 +389,14 @@ def test_backends_import_without_their_libraries_loaded():
         assert not names & {"uiautomation", "selenium", "mss", "psutil"}, mod.__name__
 
 
-# -- isolation + headers -------------------------------------------------------------------
+# -- isolation ------------------------------------------------------------------------------
 
 FORBIDDEN = {"rpa", "agent", "tools", "pyside_gui", "tui", "tg"}
 
 
 @pytest.mark.parametrize("name", ["core", "uia", "browser", "lock"])
-def test_templates_import_no_dagi_package(name):
-    path = TEMPLATES / f"{name}.py"
+def test_library_imports_no_dagi_app_package(name):
+    path = LIBRARY / f"{name}.py"
     src = path.read_text(encoding="utf-8")
     bad = []
     for node in ast.walk(ast.parse(src)):
@@ -416,34 +405,11 @@ def test_templates_import_no_dagi_package(name):
         elif isinstance(node, ast.ImportFrom) and (node.level or (node.module or "").split(".")[0] in FORBIDDEN):
             bad.append(node.module or ".")
     assert bad == []
-    assert "TEMPLATE_VERSION = 1" in src and "# requires:" in src
 
 
 def test_embedded_outline_js_matches_the_driver_copy():
     js = (pathlib.Path("rpa/drivers/outline.js")).read_text(encoding="utf-8")
     assert browser_t._DAGI_OUTLINE_JS.strip() == js.strip()
-
-
-def test_templates_concatenate_without_name_collisions():
-    """FR-0003 pastes several templates into one file: top-level names must not clash."""
-    seen: dict[str, str] = {}
-    shared = {"TEMPLATE_VERSION"}
-    for name in ("core", "lock", "uia", "browser"):
-        tree = ast.parse((TEMPLATES / f"{name}.py").read_text(encoding="utf-8"))
-        for node in tree.body:
-            if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
-                names = [node.name]
-            elif isinstance(node, ast.Assign):
-                names = [t.id for t in node.targets if isinstance(t, ast.Name)]
-            else:
-                continue
-            for n in names:
-                if n in shared:
-                    continue
-                assert n not in seen, f"{n} defined in both {seen[n]} and {name}"
-                seen[n] = name
-    source = "\n".join((TEMPLATES / f"{n}.py").read_text(encoding="utf-8") for n in ("core", "lock", "uia", "browser"))
-    compile(source, "concatenated.py", "exec")
 
 
 # -- review round 1 (PR #4) ----------------------------------------------------------------

@@ -23,11 +23,12 @@ from pyside_gui.tests.session_stub import StubSession
 from pyside_gui.tests.test_conversation_reasoning import evaluate, view  # noqa: F401
 from tools.rpa._run import _halt_lines
 
-_SUFFIX = "Offer the Admiral a repair (rpa_repair) — do not start it unasked."
+_SUFFIX = "If you are writing this script now, fix it:"
 
 
 def _halt_line(step: str, reason: str, run_dir) -> str:
-    return f"Step `{step}` halted: {reason}. Evidence: {run_dir}. {_SUFFIX}"
+    # The real line, as rpa_run writes it (keeps the parser and the tool in step).
+    return _halt_lines(str(run_dir), reason)[0].replace("`unknown`", f"`{step}`", 1)
 
 
 # ---- 1. parser --------------------------------------------------------------
@@ -77,25 +78,12 @@ def test_reason_containing_evidence_like_text_splits_on_the_last_separator(tmp_p
     assert info.run_dir == run_dir
 
 
-def test_rpa_patch_result_carries_the_same_halt_line(tmp_path):
-    run_dir = tmp_path / "demo" / "runs" / "20261012T000000Z"
-    result = (
-        "patched 'demo':\n--- workflow.yaml\n+++ workflow.yaml\n"
-        "opened: w:1 | App | Title\nstatus: halted\nsteps: 1\n  step_c: halted\n"
-        + _halt_line("step_c", "second halt after the patch", run_dir)
-    )
-    info = parse_rpa_halt("rpa_patch", result)
-    assert info.name == "demo"
-    assert info.step == "step_c"
-    assert info.reason == "second halt after the patch"
-
-
 @pytest.mark.parametrize("tool_name, result", [
     ("rpa_run", "status: ok\nsteps: 1\n  step_a: ok"),
     ("rpa_run", "Stopped: the Admiral pressed Esc during step `step_a`. This was a "
                 "deliberate stop, not a failure — do not offer a repair or re-run unless asked."),
     ("rpa_run", "Error (RpaError): unknown workflow 'demo'"),
-    ("rpa_patch", "not patched"),
+    ("rpa_patch", "Step `x` halted: y. Evidence: z. " + _SUFFIX),  # the tool is gone
     ("some_other_tool", "Step `x` halted: y. Evidence: z. " + _SUFFIX),
     ("rpa_run", None),
     ("rpa_run", "\n".join(["status: halted", *_halt_lines(None, None)])),
@@ -132,9 +120,9 @@ def test_repair_button_dispatches_to_the_owning_session():
 
     session._on_rpa_repair_requested("demo")
 
-    session._on_input_submitted.assert_called_once_with(
-        "Repair workflow `demo` (rpa_repair)."
-    )
+    [message] = session._on_input_submitted.call_args[0]
+    assert message.startswith("Repair script `demo`.") and "rpa_repair" not in message
+    assert "edit .dagi/rpa/demo/script.py" in message and "rpa_run" in message
     session._conversation.append_error.assert_not_called()
 
 

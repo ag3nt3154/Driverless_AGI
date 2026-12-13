@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 from pyside_gui.icons import icon
 from pyside_gui.theme import qss, solid
 from rpa import RPA_HOME_DIRNAME, RpaError
-from rpa.api import Detail, list_workflows, workflow_detail
+from rpa.api import Detail, list_workflows, repair_request, workflow_detail
 
 __all__ = ["WorkflowsView"]
 
@@ -300,7 +300,8 @@ class WorkflowsView(QWidget):
 
     def _request_repair(self) -> None:
         if self._detail is not None and self._detail.display_status == "halted":
-            self.action_requested.emit(f"Repair script `{self._detail.name}` (rpa_repair).")
+            run_dir = (self._detail.last_run or {}).get("run_dir")
+            self.action_requested.emit(repair_request(self._detail.name, run_dir))
 
     def _open_folder(self) -> None:
         if self._detail is None or self._project_path is None:

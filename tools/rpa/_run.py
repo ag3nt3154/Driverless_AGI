@@ -1,7 +1,8 @@
-"""tools/rpa/_run.py — rpa_run: run a saved `script.py` as a subprocess (FR-0004).
+"""tools/rpa/_run.py — rpa_run: run an agent-written `script.py` as a subprocess.
 
-The script runs with dagi's own interpreter (the `dagi` env, `sys.executable`) and
-`--confirm dagi`: each sensitive action prints a JSON confirm line, answered here through
+Scripts are ordinary Python on the `dagi_rpa` library (wiki/design/rpa-scripts.md). The script
+runs with dagi's own interpreter (the `dagi` env, `sys.executable`), the dagi root on
+`PYTHONPATH` (so `import dagi_rpa` works) and `--confirm dagi`: each sensitive action prints a JSON confirm line, answered here through
 the session's `ask_user` with no recommended option. Autonomous configs, sessions with no
 frontend and failed asks always deny, without asking. A physical Esc (`EscWatcher`) or
 dagi's own interrupt sets `cancel_event`, which terminates the subprocess (cancelled, not
@@ -29,13 +30,10 @@ from rpa import RpaError
 from rpa.hotkey import EscWatcher
 from rpa.model import Root
 from rpa.safety import is_allow_answer
-from rpa.scriptgen.check import check_script
-from rpa.scriptgen.generate import ScriptGenError, helper_block_text
 from tools.ui._session import UiSession
 
 _RPA_SUBPATH = Path(".dagi") / "rpa"
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
-_HEADER_RE = re.compile(r"^# dagi-rpa: template_version=(\d+) templates=([\w,]+)\s*$", re.MULTILINE)
 
 #: Exit codes of a generated script (wiki/design/rpa-scripts.md), used when it printed no result line.
 _EXIT_STATUS = {0: "ok", 1: "degraded", 2: "halted", 3: "usage", 4: "cancelled", 5: "denied"}
@@ -75,31 +73,7 @@ def _ask_allow(session: UiSession, question: str) -> bool:
     return is_allow_answer(answer, "Allow once")
 
 
-# -- the script and its check ---------------------------------------------------------------
-
-
-def _expected_block(source: str) -> "str | None":
-    """The helper block the script's header says it embeds, rebuilt from dagi's templates;
-    None when the header is missing or names another template version."""
-    match = _HEADER_RE.search(source)
-    if match is None:
-        return None
-    try:
-        block, version = helper_block_text(match.group(2).split(","))
-    except (ScriptGenError, OSError):
-        return None
-    return block if version == int(match.group(1)) else None
-
-
-def _check_warnings(directory: Path) -> list[str]:
-    """`check_script` problems of `directory/script.py`, one line each (hand edits are warned, not refused)."""
-    source = (directory / "script.py").read_text(encoding="utf-8")
-    try:
-        provenance = json.loads((directory / "provenance.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        provenance = {}
-    problems = check_script(source, provenance, old_source=_expected_block(source))
-    return [f"{p.kind}" + (f" (line {p.line})" if p.line else "") + f": {p.message}" for p in problems]
+# -- the script's arguments ----------------------------------------------------------------
 
 
 _NO_DEFAULT = object()
@@ -173,7 +147,10 @@ def _stop(proc: subprocess.Popen) -> None:
 
 def _run_script(session: UiSession, script: Path, flags: list[str]) -> "tuple[bool, dict | None, int | None, str]":
     """Run the script; answer its confirm lines. -> (cancelled, result line, exit code, stderr tail)."""
-    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+    from agent import DAGI_ROOT
+
+    pythonpath = os.pathsep.join(p for p in (str(DAGI_ROOT), os.environ.get("PYTHONPATH", "")) if p)
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1", PYTHONPATH=pythonpath)
     proc = subprocess.Popen(
         [sys.executable, "-u", str(script), *flags, "--confirm", "dagi"],
         cwd=str(script.parent), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -280,7 +257,9 @@ def _halt_lines(run_dir: "str | None", reason: "str | None") -> list[str]:
     where = f"line {halt['line']} ({halt.get('helper') or 'run'})" if halt.get("line") else "unknown"
     lines = [
         f"Step `{where}` halted: {reason or halt.get('reason') or 'halted'}. Evidence: {run_dir}. "
-        "Offer the Admiral a repair (rpa_repair) — do not start it unasked."
+        "If you are writing this script now, fix it: read the evidence (screenshot.png, outline.txt), "
+        "explore with computer_use_*, edit script.py, rerun with rpa_run. Otherwise offer the Admiral "
+        "a repair — do not start it unasked."
     ]
     if halt_text:
         lines.append("halt.json:\n" + halt_text.strip())
@@ -290,10 +269,28 @@ def _halt_lines(run_dir: "str | None", reason: "str | None") -> list[str]:
 class RpaRunTool(BaseTool):
     name = "rpa_run"
     description = (
-        "Run a saved script (.dagi/rpa/<name>/script.py) as a subprocess, with no model calls. "
-        "`args` are run()'s arguments, passed as CLI flags ({\"report_date\": \"2026-11-29\"} -> "
-        "--report-date 2026-11-29). Sensitive actions ask the Admiral each time. Esc stops it. "
-        "On HALT, offer the Admiral a repair (rpa_repair) — never start it unasked."
+        "Run an RPA script (.dagi/rpa/<name>/script.py) as a subprocess, with no model calls. "
+        "You write the script yourself (write/edit) after exploring the app with computer_use_*: "
+        "ordinary Python, any import allowed, driving the UI through dagi_rpa:\n"
+        "  from dagi_rpa import Ctx, main\n"
+        "  def run(*, ctx: Ctx, order_id: str = \"\") -> None:   # keyword params = CLI flags\n"
+        "      win = ctx.window(title_re=r\"^Orders.*$\")        # or ctx.tab(url_re=...), ctx.launch(exe_or_url)\n"
+        "      text = ctx.text(win, [LOC, ...], default=\"\")    # read value/name; omit default to halt if missing\n"
+        "      ctx.set_value(win, [LOC, ...], text.upper())      # also click, type, key, select, focus, upload\n"
+        "      ctx.click(win, [LOC, ...], sensitive=True, expect=[LOC], expect_timeout=10)\n"
+        "  if __name__ == \"__main__\": raise SystemExit(main(run, name=\"<name>\"))\n"
+        "LOC is one locator dict; a list is a ladder tried in order (first unique match wins, more than "
+        "one match halts): {\"uia\": {\"automation_id\": \"btnSave\"}}, {\"uia\": {\"role\": \"Button\", "
+        "\"name\": \"Save\"}}, {\"uia\": {\"role\": \"Text\", \"after\": {\"role\": \"Text\", \"name\": "
+        "\"Order no:\"}}} (next sibling of a label), {\"uia\": {\"role\": \"Text\", \"name_re\": \"Order \\\\d+\"}} "
+        "(full match), \"within\": [\"Pane:Main\"]; in a browser use \"aria\" (role/name) or \"css\". "
+        "Take them from computer_use_inspect_window outlines, not from screenshots. Also: ctx.exists, "
+        "ctx.wait_present / wait_gone / wait_text, ctx.secret(\"ENV\") for passwords, retry=N (repeats only "
+        "acts that were not sent). "
+        "`args` are run()'s arguments ({\"order_id\": \"42\"} -> --order-id 42). Sensitive actions ask the "
+        "Admiral each time; always run scripts through rpa_run (never `python script.py` in bash, never "
+        "--confirm allow). Esc stops it. While you write a script, rerun and fix it as often as needed; "
+        "when an existing script halts, offer the Admiral a repair — never start it unasked."
     )
     _parameters = {
         "type": "object",
@@ -315,21 +312,16 @@ class RpaRunTool(BaseTool):
         directory = _project_root(session) / name
         script = directory / "script.py"
         if not script.is_file():
-            hint = (" (it is a YAML workflow; it runs again once migrated to a script)"
-                    if (directory / "workflow.yaml").exists() else "")
-            return f"Error (RpaError): unknown script {name!r}{hint}"
+            return (f"Error (RpaError): unknown script {name!r}; write it first at {script} "
+                    "(ordinary Python on `from dagi_rpa import Ctx, main`)")
 
-        source = script.read_text(encoding="utf-8")
-        params = _run_params(source)
+        params = _run_params(script.read_text(encoding="utf-8"))
         try:
             flags = _flags(dict(args or {}), params if params is not None else {})
         except RpaError as exc:
             return _error(exc)
 
-        lines = [f"Warning: {warning}" for warning in _check_warnings(directory)]
-        if lines:
-            lines.insert(0, f"Warning: {name!r} does not pass the script check (hand-edited?); running it anyway.")
-
+        lines: list[str] = []
         with contextlib.suppress(Exception):
             session.note_existing_windows()
         with contextlib.suppress(Exception):

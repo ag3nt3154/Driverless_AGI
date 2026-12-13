@@ -101,7 +101,8 @@ def test_selecting_halted_script_offers_repair(view, qtbot):
     assert view._last_run_label.text() == "Last run: halted (target not found)"
     with qtbot.waitSignal(view.action_requested, timeout=1000) as signal:
         view._repair_button.click()
-    assert signal.args == ["Repair script `halted` (rpa_repair)."]
+    [message] = signal.args
+    assert message.startswith("Repair script `halted`.") and "rpa_repair" not in message
     view._on_selected(_rows(view)["fresh"])
     assert view._repair_button.isHidden()
 
