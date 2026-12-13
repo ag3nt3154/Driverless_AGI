@@ -102,3 +102,12 @@ def workflow_detail(project: Path, name: str) -> Detail:
         signature += f" -> {ast.unparse(run.returns)}"
     last_run = store.last_run(name)
     return Detail(name, ast.get_docstring(tree) or "", signature, store.display_status(last_run), last_run)
+
+
+def repair_request(name: str, run_dir: "str | None" = None) -> str:
+    """The chat message the GUI's Repair buttons send: the agent fixes the script itself
+    (agent-written scripts, wiki/design/rpa-scripts.md); there is no repair tool."""
+    where = (f"Its last halt evidence is in {run_dir}." if run_dir
+             else f"Its halt evidence is under .dagi/rpa/{name}/runs/ (newest folder).")
+    return (f"Repair script `{name}`. {where} Read halt.json, screenshot.png and outline.txt, explore "
+            f"the app with computer_use_*, then edit .dagi/rpa/{name}/script.py and rerun it with rpa_run.")

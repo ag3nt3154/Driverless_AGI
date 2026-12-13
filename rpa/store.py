@@ -19,7 +19,7 @@ class WorkflowStore:
         self.root = Path(root)
 
     def dir(self, name: str) -> Path:
-        """Return the directory, creating the layout needed by the recorder."""
+        """Return the directory, creating `runs/` (and the old `crops/`) beside the script."""
         if not _NAME_RE.fullmatch(name):
             raise RpaError(f"invalid workflow name: {name!r}; expected to match {_NAME_RE.pattern}")
         path = self.root / name

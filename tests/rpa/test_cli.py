@@ -44,4 +44,4 @@ def test_retired_run_points_to_the_script(capsys):
 
 def test_help_lists_the_current_commands(capsys):
     assert main(["--help"]) == 0
-    assert "{list,show,migrate}" in capsys.readouterr().out
+    assert "{list,show}" in capsys.readouterr().out

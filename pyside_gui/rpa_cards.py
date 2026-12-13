@@ -1,11 +1,10 @@
-"""Parse a halted rpa_run/rpa_patch result for the conversation's halt card.
+"""Parse a halted rpa_run result for the conversation's halt card.
 
-``tools/rpa/_run.py`` includes the evidence directory in its halt line.
-``rpa_patch`` can carry the same output after a patch. The script's
+``tools/rpa/_run.py`` includes the evidence directory in its halt line. The script's
 ``halt.json`` may follow the line.
 
-    Step `<step_id>` halted: <reason>. Evidence: <run_dir>. Offer the Admiral
-    a repair (rpa_repair) — do not start it unasked.
+    Step `<step_id>` halted: <reason>. Evidence: <run_dir>. If you are writing this
+    script now, fix it: ... Otherwise offer the Admiral a repair — do not start it unasked.
 
 ``<reason>`` may itself contain ``". Evidence: "``-like text, so the line is
 split on the *last* occurrence of that separator, not the first.
@@ -18,8 +17,8 @@ from pathlib import Path
 
 __all__ = ["HaltInfo", "parse_rpa_halt"]
 
-_RPA_TOOLS = ("rpa_run", "rpa_patch")
-_SUFFIX = "Offer the Admiral a repair (rpa_repair) — do not start it unasked."
+_RPA_TOOLS = ("rpa_run",)
+_SUFFIX = "If you are writing this script now, fix it:"
 _STEP_RE = re.compile(r"^Step `([^`\n]+)` halted: (.*)", re.DOTALL | re.MULTILINE)
 _EVIDENCE_SEP = ". Evidence: "
 

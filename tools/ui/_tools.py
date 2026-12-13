@@ -141,8 +141,6 @@ class ComputerUseListWindowsTool(BaseTool):
                 else:
                     launched_root = session.launch_window(launch)
                     session.remember(session.uia(), launched_root)
-                if session.recorder is not None:
-                    session.recorder.record_launch(launched_root, launch)
 
             lines = ["root_id | kind | app | title"]
             hidden = 0
@@ -342,14 +340,8 @@ class ComputerUseInteractWithWindowTool(BaseTool):
             driver.close_root(root_obj)
         except RpaError as exc:
             return _error_result(exc)
-        lines = [f"ok: close_window {root_id} (closed)"]
-        if session.recorder is not None:
-            try:
-                session.recorder.record_close(root_obj)
-            except Exception as exc:  # noqa: BLE001 — the window is already closed; say so
-                lines.append(f"(warning: this act was NOT recorded: {exc})")
         session.forget(root_id)
-        return "\n".join(lines)
+        return f"ok: close_window {root_id} (closed)"
 
     def release_lock(self) -> None:
         """Release the desktop lock. Looked up by name (like `bash.force_kill`) from
@@ -398,8 +390,6 @@ class ComputerUseInteractWithWindowTool(BaseTool):
             if driver.needs_desktop_lock(action):
                 session.lock.acquire(session.agent_name)
 
-            # While recording, take locators from the UI as it is before the act.
-            prepared = session.recorder.prepare(root_obj, element) if session.recorder is not None else None
             driver.act(root_obj, element, action, _resolve_value(value, element))
         except RpaError as exc:
             return _error_result(exc)
@@ -416,20 +406,12 @@ class ComputerUseInteractWithWindowTool(BaseTool):
                 new_outline = driver.outline(root_obj)
             except RpaError as exc:  # e.g. the act closed the root some other way
                 gone = f"{done}\n(root {root} can no longer be observed: {exc})"
-        not_recorded = None
-        if session.recorder is not None:
-            try:
-                session.recorder.record_act(
-                    root_obj, element, action, value, before_outline, new_outline, prepared=prepared,
-                )
-            except Exception as exc:  # noqa: BLE001 — the act already happened; say so
-                not_recorded = f"(warning: this act was NOT recorded: {exc})"
         if new_outline is None:
-            return gone if not_recorded is None else f"{gone}\n{not_recorded}"
+            return gone
         new_obs_id = session.store.record(new_outline)
         diff_lines = diff(before_outline, new_outline)
 
-        lines = [done, *diff_lines, *([not_recorded] if not_recorded else []), new_obs_id]
+        lines = [done, *diff_lines, new_obs_id]
         return "\n".join(lines)
 
 

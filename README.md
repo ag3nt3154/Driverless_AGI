@@ -924,28 +924,43 @@ listed), `computer_use_inspect_window` (numbered outline + optional set-of-marks
 (click / type / key / select / close_window …, always on an element from an observation),
 `computer_use_wait_for_window_state`. Keys use chord syntax: `ctrl+shift+s`.
 
-**Record, save, run, and repair**
+**Write, run, and repair scripts**
 
-1. Start a recording with `rpa_record` and complete the task using the computer-use tools.
-2. Save it with `rpa_save`. The tool writes `.dagi/rpa/<name>/script.py` and
-   `provenance.json`. Use `params` to expose recorded values as typed command-line
-   arguments and `secrets` to read sensitive values from environment variables.
-3. Run it from chat with `rpa_run(name=..., args={...})` or from the shell:
+dagi writes RPA scripts itself. It explores the app with the computer-use tools (it may
+rerun steps, inspect other elements and look at screenshots), then writes an ordinary
+Python script at `.dagi/rpa/<name>/script.py` on the `dagi_rpa` library. The script may
+import anything, for example to copy text from one app, run it through a model, change
+the string and paste the result into another app. You test the script.
 
-   ```bash
-   python .dagi/rpa/<name>/script.py --help
-   python .dagi/rpa/<name>/script.py --report-date 2026-12-01
-   ```
+```python
+from dagi_rpa import Ctx, main
 
-4. If the script halts, inspect its evidence in `.dagi/rpa/<name>/runs/<timestamp>/`
-   with `rpa_repair`. dagi can inspect the current UI and propose a unified diff with
-   `rpa_patch`. Review the diff in chat before dagi applies it or re-runs the script.
-   New locators must come from observed elements.
+def run(*, ctx: Ctx, uppercase: bool = False) -> None:
+    src = ctx.window(title_re=r"^Orders.*$")
+    order = ctx.text(src, [{"uia": {"role": "Text", "after": {"role": "Text", "name": "Order no:"}}}])
+    crm = ctx.window(title_re=r"^CRM.*$")
+    ctx.set_value(crm, [{"uia": {"role": "Edit", "name": "Order number"}}], order.upper() if uppercase else order)
+    ctx.click(crm, [{"uia": {"role": "Button", "name": "Save"}}], sensitive=True)
+
+if __name__ == "__main__":
+    raise SystemExit(main(run, name="copy_order"))
+```
+
+- Run it from chat with `rpa_run(name=..., args={...})`, or from a terminal:
+  `python .dagi/rpa/<name>/script.py --help`. `run()`'s keyword parameters become flags.
+- A locator list is a ladder: the first rung with exactly one match wins; more than one
+  match halts (`Ambiguous`), none halts (`NotFound`). Rungs: `uia`/`aria` (role, name,
+  `name_re` full match, `within`, `after` = next sibling of a label), `css`.
+- A failure after an act was sent halts with "outcome unknown" and is never repeated;
+  `retry=N` repeats only acts that were not sent. `expect=[...]` waits for a result
+  without repeating the act.
+- If a script halts, its evidence is in `.dagi/rpa/<name>/runs/<timestamp>/` (`halt.json`,
+  `screenshot.png`, `outline.txt`). The Workflows rail's Repair button (or a chat request)
+  asks dagi to explore again, edit the script and rerun it.
+- In another Python environment, install the library with `pip install -e <dagi repo>`.
 
 `python -m rpa list` shows saved scripts and their last recorded run status.
 `python -m rpa show <name>` shows the script's `run()` signature and state.
-Use `python -m rpa migrate <name>` or `python -m rpa migrate --all` to convert
-legacy recordings. Migration keeps the original file as `workflow.yaml.bak`.
 
 Script exit codes are 0 (ok), 1 (degraded), 2 (halted), 3 (usage or configuration
 error), 4 (cancelled), and 5 (denied). During a run started with `rpa_run`, press
@@ -955,7 +970,9 @@ error), 4 (cancelled), and 5 (denied). During a run started with `rpa_run`, pres
 - First action in each app or site asks for permission (`ask_user`, no recommended option).
 - Sensitive actions ask every time: send, submit, delete, remove, pay, purchase, buy,
   transfer, post, publish, confirm, sign out, log out, don't save / discard, or an action marked `sensitive=True` in the script.
-- Password fields show `[secure]` and never appear in outlines, traces or logs. Secrets
+- `--confirm allow` (no confirmations) works only for a person at an interactive console;
+  `rpa_run` always answers confirmations in chat.
+- Password fields show `[secure]` and never appear in outlines or logs. Secrets
   are referenced as `${env:NAME}` (live) or read by `ctx.secret("NAME")` in scripts.
 - In `autonomous` mode, or with no frontend to ask, every gate denies.
 - Not a sandbox: `bash`/`code` can still script the drivers directly and skip the gates.

@@ -11,7 +11,7 @@ the record -> generate design of 2026-11-30 ([old decision](../decisions/rpa-sta
 FR-0002 to FR-0008). Exploring stays the same: the `computer_use_*` tools, drivers, resolver,
 observations, `SafetyGate`, desktop lock and screenshot retention in `rpa/`.
 
-Status: **agreed design, not implemented.**
+Status: **implemented 2026-12-13** on branch `feat/rpa-agent-authored-scripts`.
 
 ## Flow
 
@@ -97,10 +97,10 @@ New:
 | `rpa_run` | Kept. Runs `script.py` with the dagi interpreter, `PYTHONPATH` = dagi root, `--confirm dagi`. Removes `_check_warnings` / `_expected_block` (no check). Keeps the confirm bridge, EscWatcher, window adoption, `last_run`. On halt it returns `halt.json` and the evidence paths; the agent reads them with `read`. |
 | `rpa_record`, `rpa_save`, `rpa_patch`, `rpa_repair` | Removed (with `tools/rpa/_record.py`, `_repair.py`, their registration in `agent/tools.py` and the GUI labels). |
 | `rpa/scriptgen/` (generate, check, patch, migrate, `_legacy_yaml`, templates) | Removed; templates move to `dagi_rpa/`. |
-| `rpa/trace.py`, `rpa/store.py`, `python -m rpa migrate` | Remove if nothing else uses them (verify `rpa/api.py`, `rpa/__main__.py`, `pyside_gui/*`). `python -m rpa list/show/run` may stay. |
-| GUI Workflows rail | Lists `.dagi/rpa/*/script.py` as today. Run stays. Repair sends a plain message: "Fix script `<name>`; last halt in `<run dir>`." (no `rpa_repair`). |
-| Tool descriptions / skill | Tell the agent: explore, take locators from outlines, write `script.py` on `dagi_rpa`, run with `rpa_run` (never `bash python script.py` for scripts with sensitive acts), never pass `--confirm allow`. |
-| `.dagi/rpa/` contents | Delete `play_2048`, `s2-check`, `s2-check-2`, `s2-check-3` (M3). Keep `firefox-profile`. |
+| `rpa/trace.py`, `python -m rpa migrate` | Removed, with the recorder hooks in `tools/ui/_tools.py`. `rpa/store.py` stays (the GUI rail and `python -m rpa list/show` read scripts through it). |
+| GUI Workflows rail and halt card | Lists `.dagi/rpa/*/script.py` as today. Run stays. Repair sends `rpa.api.repair_request(name, run_dir)`: "Repair script `<name>`. Its last halt evidence is in ... edit script.py and rerun it with rpa_run." The halt card parses the `rpa_run` halt line ("If you are writing this script now, fix it: ..."). |
+| `rpa_run` description | The agent's only guide (there is no RPA skill): a short `dagi_rpa` API reference, and the rules. Tell the agent: explore, take locators from outlines, write `script.py` on `dagi_rpa`, run with `rpa_run` (never `bash python script.py` for scripts with sensitive acts), never pass `--confirm allow`. |
+| `.dagi/rpa/` contents | `play_2048`, `s2-check`, `s2-check-2`, `s2-check-3` moved to the Windows Recycle Bin (M3; untracked). `firefox-profile` kept. |
 
 ## Implementation plan
 

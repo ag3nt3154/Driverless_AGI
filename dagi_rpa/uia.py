@@ -1,18 +1,18 @@
-"""dagi RPA script helpers: Windows desktop backend (UI Automation via `uiautomation`).
+"""dagi_rpa Windows desktop backend (UI Automation via `uiautomation`).
 
 Ported from rpa/drivers/uia.py. Elements are plain dicts; `act` re-walks the window and
 refuses (raises) unless the live element at that index is still the same one, so it never
 acts on whatever has moved into its place. Real mouse/keyboard input first checks the
 mouse-corner failsafe and that the root (or a window it owns) is in the foreground.
 """
-# requires: uiautomation, psutil, mss, Pillow
-TEMPLATE_VERSION = 1
 
 import ctypes
 import os
 import re
 import subprocess
 import time
+
+from dagi_rpa.core import select_matches
 
 UIA_MAX_DEPTH = 30
 UIA_MAX_NODES = 1500
@@ -34,7 +34,9 @@ _UIA_NAMED_KEYS = {
 
 
 class UiaWrongElement(Exception):
-    """The UI changed between finding an element and acting on it."""
+    """The UI changed between finding an element and acting on it (raised before any input)."""
+
+    dagi_not_sent = True
 
 
 class UiaFailsafe(Exception):
@@ -66,14 +68,16 @@ def to_uia_keys(chord):
 
 
 def match_uia(element, spec):
-    """Exact match on `automation_id`, `role`, `name`; regex `name_re`; ancestors in `within`."""
+    """Exact match on `automation_id`, `role`, `name`; full-match regex `name_re`; ancestors in `within`.
+
+    `after` is handled by `select_matches`, not here."""
     if "automation_id" in spec and element.get("automation_id") != spec["automation_id"]:
         return False
     if "role" in spec and element.get("role") != spec["role"]:
         return False
     if "name" in spec and element.get("name") != spec["name"]:
         return False
-    if "name_re" in spec and not re.search(spec["name_re"], element.get("name") or ""):
+    if "name_re" in spec and not re.fullmatch(spec["name_re"], element.get("name") or ""):
         return False
     within = spec.get("within")
     if within is not None:
@@ -218,7 +222,7 @@ class UiaBackend:
         kind, spec = next(iter(locator.items()))
         elements = self._retry(lambda: self._walk(root_id)[0])
         if kind == "uia":
-            return [e for e in elements if match_uia(e, spec)]
+            return select_matches(elements, spec, match_uia)
         if kind == "coords":
             x, y = spec["x"], spec["y"]
             return [e for e in elements if e["bbox"][0] <= x <= e["bbox"][2] and e["bbox"][1] <= y <= e["bbox"][3]]

@@ -49,7 +49,7 @@ build-backend = "setuptools.build_meta"
 py-modules = ["main", "dagi_launch", "hist"]
 
 [tool.setuptools.packages.find]
-include = ["agent*", "tools*", "scheduler*", "tui*", "pyside_gui*", "tg*", "services.message_board*", "rpa*"]
+include = ["agent*", "tools*", "scheduler*", "tui*", "pyside_gui*", "tg*", "services.message_board*", "rpa*", "dagi_rpa*"]
 exclude = ["*.tests", "*.tests.*"]
 
 [tool.setuptools.package-data]

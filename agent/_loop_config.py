@@ -42,7 +42,7 @@ unattended_ask_user.unattended = True  # type: ignore[attr-defined]
 def can_ask_person(callbacks) -> bool:
     """True if `callbacks.on_ask_user` can reach a person: it exists and is not marked
     unattended. Approval gates (app permission, sensitive actions, rpa_run confirms,
-    rpa_patch) deny when this is False."""
+    rpa_run confirms) deny when this is False."""
     ask = getattr(callbacks, "on_ask_user", None) if callbacks is not None else None
     return ask is not None and not getattr(ask, "unattended", False)
 

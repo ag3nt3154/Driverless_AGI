@@ -484,7 +484,7 @@ class AgentSession(QObject):
 
     @Slot(str, str)
     def _on_tool_ended_rpa(self, name: str, result: str) -> None:
-        """A halted rpa_run/rpa_patch gets a halt card alongside the tool result."""
+        """A halted rpa_run gets a halt card alongside the tool result."""
         info = parse_rpa_halt(name, result)
         if info is not None:
             self._conversation.append_rpa_halt_card(info)
@@ -493,9 +493,9 @@ class AgentSession(QObject):
     def _on_rpa_repair_requested(self, name: str) -> None:
         """Repair button on a halt card: the same refusal logic as the Workflows
         view, routed to the session that owns this card's conversation."""
-        _dispatch.dispatch_workflow_action(
-            self.win, f"Repair workflow `{name}` (rpa_repair).", session=self,
-        )
+        from rpa.api import repair_request
+
+        _dispatch.dispatch_workflow_action(self.win, repair_request(name), session=self)
 
     @Slot(str, object, object)
     def _on_ask_user(self, question: str, data: object, _unused: object) -> None:
