@@ -2,11 +2,11 @@
 title: 'RPA improvement ideas from the 2048 test (2026-12-07): perception, batching, script read helpers'
 description: 'Ten ideas, ranked: observe= after act, batched actions, ctx.text/has_text, rpa_watch provenance, name_contains rung, explore vs procedure, pending approvals, reasoning logs, image probe, computer_use in code.'
 tags: [rpa, computer_use_interact_with_window, observe, diff, has_text, provenance, rpa_watch, name_contains, rpa_patch, 2048]
-updated: 2026-12-07
+updated: 2026-12-13
 ---
 # RPA improvement ideas from the 2048 test
 
-Status: ideas only, not planned. The Admiral will decide later. Recommended start: items 1–3 as
+Status (2026-12-13): items 3, 5 and 6 are in the agreed [agent-authored design](../design/rpa-scripts.md); item 4 is obsolete (no provenance); item 7 is obsolete (no patch approval). Other items: ideas only, not planned. The Admiral will decide later. Recommended start: items 1–3 as
 one `plan-features` set (3 independent FRs, different files), then repeat the 2048 test from the
 GUI with a clear "until Game over" prompt and compare calls per move and the final tile.
 

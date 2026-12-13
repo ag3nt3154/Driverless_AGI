@@ -2,8 +2,10 @@
 title: 'RPA replay artifact: standalone parameterized Python script (supersedes D1 YAML workflow)'
 description: 'Decision 2026-11-30: recordings generate standalone script.py files with typed run() args + argparse, embedding the locator ladder and safety gates as an inline helper block; YAML workflows, interpreter and approval are removed after a one-time migration; repair is a model-proposed diff approved in chat.'
 tags: [rpa, D1, script.py, standalone, approval, repair, migrate, decision]
-updated: 2026-11-30
+updated: 2026-12-13
 ---
+> **Superseded 2026-12-13** by [rpa-agent-authored-scripts](rpa-agent-authored-scripts.md): the agent writes scripts on the `dagi_rpa` library; no generator, provenance, approval or standalone rule.
+
 ## Decision (Admiral, 2026-11-30)
 
 - **Artifact:** a standalone Python script replaces `workflow.yaml` + interpreter. No dagi import
