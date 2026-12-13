@@ -894,8 +894,8 @@ Spec and plan: `wiki/tasks/2026-10-07_code-mode/`.
 
 ### Computer use and RPA
 
-dagi can operate Windows desktop apps and Firefox pages, save a successful recording
-as a standalone Python script, run it without model calls, and repair it in chat.
+dagi can operate Windows desktop apps and Firefox pages, write RPA scripts as Python on
+the `dagi_rpa` library, run them without model calls, and repair them in chat.
 Windows only.
 
 **Install** (into the `dagi` env):
@@ -978,7 +978,7 @@ error), 4 (cancelled), and 5 (denied). During a run started with `rpa_run`, pres
 - Not a sandbox: `bash`/`code` can still script the drivers directly and skip the gates.
 
 **Limitations (v1)**: no scheduler (workflows run on request only); no OCR or image
-matching (recorded for later); attaching to a window dagi did not open is unavailable;
+matching (planned for later); attaching to a window dagi did not open is unavailable;
 Electron apps (VS Code, Slack, Teams, …) are launched with `--force-renderer-accessibility`
 and expose few stable ids; a minimized window is restored before it is observed.
 

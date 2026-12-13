@@ -122,8 +122,19 @@ def select_matches(elements, spec, match_one):
         return []
     anchor = anchors[0]
     parent = list(anchor.get("path") or ())
-    following = [e for e in candidates if e["index"] > anchor["index"] and list(e.get("path") or ()) == parent]
-    return following[:1]
+    wanted = {e["index"] for e in candidates}
+    # Outline order is a depth-first walk: the parent's subtree ends at the first later element
+    # whose path does not start with the parent's path. Path text alone cannot tell two parents
+    # with the same "Role:Name" apart, so never search past that point.
+    for e in sorted(elements, key=lambda e: e["index"]):
+        if e["index"] <= anchor["index"]:
+            continue
+        path = list(e.get("path") or ())
+        if path[:len(parent)] != parent or len(path) < len(parent):
+            break
+        if path == parent and e["index"] in wanted:
+            return [e]
+    return []
 
 
 def find_unique(backend, root, locators, allow_coords=False):

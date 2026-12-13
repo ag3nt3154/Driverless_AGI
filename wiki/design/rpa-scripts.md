@@ -77,6 +77,8 @@ New:
   matches, it halts `NotFound`, unless the call gives `default`. Ambiguous still halts.
 - **`after` rung field:** `{"uia"|"aria": {"role": R, "after": {<role/name of the anchor>}}}` matches the nearest
   next sibling with role R after the one anchor element. The anchor itself must be unique, else halt `Ambiguous`.
+  The search stops where the anchor's parent subtree ends in the depth-first outline: `path` is only
+  `Role:Name` text, so two unnamed panes look like one parent (review finding, 2026-12-13).
 - **`name_re` rung field:** a regex (`re.fullmatch`) in place of `name`. More than one match -> `Ambiguous`.
 - **`--confirm allow` needs a person:** `main()` refuses `allow` (exit 3) unless stdin and stdout are real
   TTYs. On Windows, stdin redirected from `NUL` reports `isatty() == True`

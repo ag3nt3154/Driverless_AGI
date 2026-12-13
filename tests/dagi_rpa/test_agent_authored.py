@@ -99,13 +99,27 @@ def test_after_picks_the_nearest_next_sibling():
 
 def test_after_skips_descendants_of_the_anchor_and_other_parents():
     elements = [dict(e, index=i) for i, e in enumerate([
-        _el("Group", "Order no:", path=["Pane:A"]),            # 0 anchor
-        _el("Text", "inside", path=["Pane:A", "Group:Order no:"]),  # 1 child of anchor: not a sibling
-        _el("Text", "elsewhere", path=["Pane:B"]),             # 2 other parent
+        _el("Pane", "A"),                                      # 0 parent
+        _el("Group", "Order no:", path=["Pane:A"]),            # 1 anchor
+        _el("Text", "inside", path=["Pane:A", "Group:Order no:"]),  # 2 child of anchor: not a sibling
         _el("Text", "sibling", path=["Pane:A"]),               # 3
+        _el("Pane", "B"),                                      # 4 other parent
+        _el("Text", "elsewhere", path=["Pane:B"]),             # 5
     ])]
     spec = {"role": "Text", "after": {"role": "Group", "name": "Order no:"}}
     assert [e["name"] for e in core.select_matches(elements, spec, uia_m.match_uia)] == ["sibling"]
+
+
+def test_after_never_leaves_the_anchors_parent_for_a_same_named_one():
+    """Two unnamed panes have the same path text; the walk must stop at the end of the first."""
+    elements = [dict(e, index=i) for i, e in enumerate([
+        _el("Pane", ""),                                        # 0 first parent
+        _el("Text", "Order no:", path=["Pane:"]),               # 1 anchor, no sibling after it
+        _el("Pane", ""),                                        # 2 second parent, same "Pane:" text
+        _el("Text", "99999", path=["Pane:"]),                   # 3 NOT the anchor's sibling
+    ])]
+    spec = {"role": "Text", "after": {"role": "Text", "name": "Order no:"}}
+    assert core.select_matches(elements, spec, uia_m.match_uia) == []
 
 
 def test_after_with_two_anchors_is_ambiguous_and_nothing_is_read():
